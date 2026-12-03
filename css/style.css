@@ -1565,7 +1565,8 @@ textarea:focus {
 #log .rx   { color: var(--log-hex); }
 #log .hex  { color: var(--log-hex); }
 
-.log-controls { padding-bottom: 0 !important; }
+.log-controls { padding-bottom: 0 !important; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.log-traffic-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
 
 /* About card */
 

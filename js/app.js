@@ -211,13 +211,26 @@ function normalizeLxmfTimestamp(ts) {
 function log(cls, msg) {
   const el = $('log');
   if (!el) { console.log(`[${cls}]`, msg); return; }
+  // Follow new lines only while the view is already at (or near) the
+  // bottom: if the user has scrolled up to read, leave them there.
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const div = document.createElement('div');
   if (cls) div.className = cls;
   const ts = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
   div.textContent = `[${ts}] ${msg}`;
   el.appendChild(div);
-  el.scrollTop = el.scrollHeight;
+  if (atBottom) el.scrollTop = el.scrollHeight;
   while (el.childNodes.length > 500) el.removeChild(el.firstChild);
+}
+
+// Routine background traffic — announces relayed from the whole network
+// and path requests for other destinations. On a busy TCP hub that's
+// dozens of lines a second, which buries everything else and pushes it out
+// of the 500-line buffer. Logged only when "Show network traffic" is on.
+const LOG_TRAFFIC_KEY = 'rlw.logTraffic';
+let logTrafficOn = (() => { try { return localStorage.getItem(LOG_TRAFFIC_KEY) === '1'; } catch { return false; } })();
+function logTraffic(cls, msg) {
+  if (logTrafficOn) log(cls, msg);
 }
 
 // Global error handler — show errors in the visible log
@@ -500,7 +513,13 @@ async function onPacket(data, rssi, snr) {
 
   const hashHex = toHex(pkt.destHash).substring(0, 12);
   const hdrLabel = pkt.headerType === 0x01 ? ' H2' : '';
-  log('rx', `RX ${data.length}B RSSI=${rssi} SNR=${snr} hops=${pkt.hops}${hdrLabel} ${PACKET_TYPE_NAMES[pkt.packetType]} dest=${hashHex}...`);
+  // Announces and path requests are background traffic (see logTraffic),
+  // except an announce answering one of our own pending path requests.
+  // Every other packet is addressed to us or to one of our links.
+  const isTraffic =
+    (pkt.packetType === PACKET_ANNOUNCE && !pendingPathRequests.has(toHex(pkt.destHash))) ||
+    (pathRequestDest && arraysEqual(pkt.destHash, pathRequestDest));
+  (isTraffic ? logTraffic : log)('rx', `RX ${data.length}B RSSI=${rssi} SNR=${snr} hops=${pkt.hops}${hdrLabel} ${PACKET_TYPE_NAMES[pkt.packetType]} dest=${hashHex}...`);
 
   const rxInfo = { rssi, snr, hops: pkt.hops, headerType: pkt.headerType };
 
@@ -600,7 +619,7 @@ async function handleAnnounce(pkt, rssi) {
 
   // Validate signature
   const valid = validateAnnounce(announce, pkt.destHash);
-  log(valid ? 'ok' : 'err', `  Announce from "${displayName}" [${idHash.substring(0,12)}...] sig=${valid ? 'valid' : 'INVALID'}${describeAnnounceStamp(announce)}${lxmfData.stampCost ? ` msg-stamp-cost=${lxmfData.stampCost}` : ''}`);
+  (valid ? logTraffic : log)(valid ? 'ok' : 'err', `  Announce from "${displayName}" [${idHash.substring(0,12)}...] sig=${valid ? 'valid' : 'INVALID'}${describeAnnounceStamp(announce)}${lxmfData.stampCost ? ` msg-stamp-cost=${lxmfData.stampCost}` : ''}`);
 
   if (!valid) return;
 
@@ -776,7 +795,7 @@ async function handleNonLxmfAnnounce(announce, pkt, rssi) {
 
   const serviceLabel = known ? ` (${known.name})` : '';
   const coordsLabel = node.lat != null ? ` (lat=${node.lat.toFixed(4)}, lon=${node.lon.toFixed(4)})` : '';
-  log('info', `  Non-LXMF announce from ${idHash.substring(0, 12)}...${serviceLabel} → Nodes panel${coordsLabel}`);
+  logTraffic('info', `  Non-LXMF announce from ${idHash.substring(0, 12)}...${serviceLabel} → Nodes panel${coordsLabel}`);
   scheduleRenderNodesList();
 
   // A propagation node announcing is the "mailbox reachable" signal —
@@ -1525,7 +1544,7 @@ async function handlePathRequest(pkt) {
   }
 
   if (!myDestHash || !arraysEqual(target, myDestHash)) {
-    log('info', `  path? rx for ${targetHex.substring(0,16)}... (not us; not a transport node — dropped)`);
+    logTraffic('info', `  path? rx for ${targetHex.substring(0,16)}... (not us; not a transport node — dropped)`);
     return;
   }
 
@@ -5844,6 +5863,11 @@ $('attach-input')?.addEventListener('change', (e) => {
 
 // Log
 $('btn-clear-log').addEventListener('click', () => { $('log').innerHTML = ''; });
+$('log-traffic').checked = logTrafficOn;
+$('log-traffic').addEventListener('change', (e) => {
+  logTrafficOn = e.target.checked;
+  try { localStorage.setItem(LOG_TRAFFIC_KEY, logTrafficOn ? '1' : '0'); } catch { /* private mode */ }
+});
 
 // Nodes panel — clear all forgets every stored non-LXMF announce.
 // Fresh announces repopulate the list automatically.
