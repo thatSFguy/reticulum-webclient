@@ -776,6 +776,9 @@ async function handleNonLxmfAnnounce(announce, pkt, rssi) {
     appDataHex: toHex(announce.appData),
     // §4.7/§6.1.1 link-request cost (NomadNet nodes, propagation nodes).
     lrCost: announce.stamp?.lrCost ?? null,
+    // Hop count of the announce that produced this row — ranks propagation
+    // nodes by distance (pnPickNode).
+    hops: Number.isFinite(pkt.hops) ? pkt.hops : null,
     lastSeen: Date.now(),
     rssi,
   };
@@ -2446,26 +2449,54 @@ function pnNodeState(node) {
   return parsePnAppData(node.appDataHex ? hexToBytes(node.appDataHex) : new Uint8Array(0));
 }
 
+// Hop distance to a stored node: the smaller of the stored announce's hop
+// count and this session's path table (an announce can arrive over a longer
+// route than the best one we know). null when neither is known.
+function nodeHops(node) {
+  const cands = [node.hops, pathTable.get(node.hash)?.hops].filter(Number.isFinite);
+  return cands.length ? Math.min(...cands) : null;
+}
+
+// Auto-pick limits. Paths past PN_MAX_HOPS are almost always routing loops
+// on public hubs (announces arrive at 80–120 "hops"), and a link that far
+// never comes up. Nodes not heard for PN_FRESH_MS may be gone.
+const PN_MAX_HOPS = 32;
+const PN_FRESH_MS = 24 * 60 * 60 * 1000;
+
 // The node to sync with: the user's Settings pick if it's still known,
-// otherwise the freshest ACTIVE one. A paused node (announce element [2]
-// false) holds the Link open but never answers /get — every request just
-// times out — so auto mode only falls back to a paused node when nothing
-// else has been heard.
+// otherwise the NEAREST active one heard recently (fewest hops, then most
+// recently heard). A paused node (announce element [2] false) holds the
+// Link open but never answers /get, so it's skipped. Falls back to the
+// freshest active node, then to anything, when nothing passes the filters.
 async function pnPickNode() {
   const nodes = await pnCandidateNodes();
   if (!nodes.length) return null;
   let preferred = '';
   try { preferred = localStorage.getItem(PN_NODE_KEY) || ''; } catch (_) {}
   const pinned = nodes.find(n => n.hash === preferred);
-  if (pinned) return pinned;
+  return pinned || pnPickAuto(nodes);
+}
+
+// Auto mode's choice among `nodes` (pnCandidateNodes order: most recent first).
+function pnPickAuto(nodes) {
+  if (!nodes.length) return null;
   const active = nodes.filter(n => pnNodeState(n)?.active !== false);
-  return active[0] || nodes[0];
+  const now = Date.now();
+  const near = active
+    .filter(n => {
+      const h = nodeHops(n);
+      return h != null && h <= PN_MAX_HOPS && now - (n.lastSeen || 0) <= PN_FRESH_MS;
+    })
+    .sort((a, b) => (nodeHops(a) - nodeHops(b)) || ((b.lastSeen || 0) - (a.lastSeen || 0)));
+  return near[0] || active[0] || nodes[0];
 }
 
 function pnNodeLabel(node) {
   const state = pnNodeState(node);
   const paused = state && !state.active ? ' (paused)' : '';
-  return `${(node.userLabel || state?.name || node.hash.slice(0, 12) + '…')}${paused}`;
+  const h = nodeHops(node);
+  const hops = h != null ? ` · ${h} hop${h === 1 ? '' : 's'}` : '';
+  return `${(node.userLabel || state?.name || node.hash.slice(0, 12) + '…')}${hops}${paused}`;
 }
 
 // LINKIDENTIFY (§6.7.6): prove our long-term identity on the link so the
@@ -2690,11 +2721,15 @@ async function pnRefreshUi() {
     select.innerHTML = '';
     const auto = document.createElement('option');
     auto.value = '';
-    auto.textContent = nodes.length
-      ? `Automatic — most recently heard (${nodes[0].hash.slice(0, 12)}…)`
+    // What auto mode would pick, ignoring the user's pin.
+    const autoPick = pnPickAuto(nodes);
+    auto.textContent = autoPick
+      ? `Automatic — nearest (${pnNodeLabel(autoPick)})`
       : 'Automatic — none heard yet';
     select.appendChild(auto);
-    for (const n of nodes) {
+    // Nearest first; nodes with no known hop count last.
+    const byHops = [...nodes].sort((a, b) => (nodeHops(a) ?? Infinity) - (nodeHops(b) ?? Infinity));
+    for (const n of byHops) {
       const opt = document.createElement('option');
       opt.value = n.hash;
       opt.textContent = pnNodeLabel(n);
