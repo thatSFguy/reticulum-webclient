@@ -6,7 +6,7 @@ A browser-based Reticulum messaging client. Connects either directly to an [RNod
 
 Nothing to install for the app itself — it's a static page. Your identity, contacts, and messages stay in your browser; only encrypted packets ever leave it.
 
-**Compatible with current Reticulum:** RNS 1.6.2 / LXMF 1.3.2, including the proof-of-work **stamps** those versions introduced on announces, link requests, path requests, and messages. Peers that require a stamp to message them get one automatically.
+**Compatible with current Reticulum:** RNS 1.6.2 / LXMF 1.3.2, including the proof-of-work **stamps** those versions introduced on announces, link requests, path requests, and messages. RNS 1.6.2 nodes drop anything unstamped, so the app stamps everything it sends; peers that require a stamp to message them get one automatically. Older nodes ignore the stamps, so it works through those too.
 
 ## Screenshots
 
@@ -82,6 +82,7 @@ WebSocket works everywhere, which is the practical way to use the client from Sa
 - **No multi-hop transport routing**: this is a leaf node, not a relay.
 - Some NomadNet corners: partials (`p:` links and `{…}` includes) and RRC chat rooms aren't supported (the links say so instead of failing); no identify-on-connect for auth-gated pages.
 - Codec2 voice messages can be downloaded but not played in the browser.
+- **Stamped messages need LXMF 1.3 or newer**: message stamps use the LXMF 1.3.2 form, which LXMF 1.2 and older reject. This only affects peers on old software that also require a stamp.
 
 ## Privacy and security in brief
 
