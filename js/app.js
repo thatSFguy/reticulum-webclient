@@ -1413,8 +1413,9 @@ async function requestPath(destHash) {
   // SPEC §7.1 (RNS >= 1.6): dest || transport_id || tag || 0xC1 0x00 || stamp(14).
   // Every node now carries a transport_id; a leaf uses an ephemeral one
   // (it only lets relays spot "the next hop is the requester", §7.2.3).
-  // The stamp is PoW over dest || tag at PR_VALUE; if it can't be found
-  // we fall back to the unstamped 48-byte form, still accepted upstream.
+  // The stamp is PoW over dest || tag at PR_VALUE. RNS >= 1.6.2 drops
+  // unstamped path requests (leaf and transport nodes alike), so the
+  // unstamped 48-byte fallback below reaches only RNS <= 1.6.1 nodes.
   const tag = new Uint8Array(16);
   crypto.getRandomValues(tag);
   let stamp = null;
@@ -1423,6 +1424,7 @@ async function requestPath(destHash) {
       { size: STAMPLENGTH, timeoutMs: PR_STAMP_TIMEOUT_MS });
     stamp = res?.stamp || null;
   } catch (e) { log('err', `  path? stamp failed: ${e.message}`); }
+  if (!stamp) log('err', '  path? stamp not found — sending unstamped; RNS >= 1.6.2 nodes will drop it');
   const payload = buildPathRequestPayload(destHash, ephemeralTransportId, tag, stamp);
 
   const packet = buildPacket({
@@ -1834,8 +1836,12 @@ async function handleLinkData(pkt, rxInfo) {
     log('info', `  DATA for unknown link ${linkIdHex.substring(0,16)}..., ignoring`);
     return;
   }
+  // SPEC §6.7.1: an initiator discards an inbound 0xFF KEEPALIVE before it
+  // refreshes last_inbound — a ping sent TO an initiator neither keeps the
+  // link alive nor gets a pong.
+  if (link.isInitiator && pkt.context === CTX_KEEPALIVE && pkt.payload.length === 1 && pkt.payload[0] === 0xFF) return;
   link._rxInfo = rxInfo;  // remembered for an LXMF resource's onComplete dispatch
-  link.lastInbound = Date.now();   // §6.7: any inbound traffic refreshes staleness
+  link.lastInbound = Date.now();   // §6.7: other inbound traffic refreshes staleness
 
   try {
     switch (pkt.context) {
@@ -1905,12 +1911,13 @@ async function handleLinkData(pkt, rxInfo) {
       case CTX_KEEPALIVE: {
         // KEEPALIVE is NOT Token-encrypted — the body is a single clear
         // sentinel byte: 0xFF = ping (initiator→responder), 0xFE = pong
-        // (responder→initiator). SPEC §6.7.1: the responder MUST answer
-        // an inbound ping with a pong, otherwise the initiator's watchdog
-        // declares the link stale on its next cycle and tears it down. A
-        // pong itself needs no reply — any inbound link traffic already
-        // refreshes the peer's staleness clock.
-        if (pkt.payload.length >= 1 && pkt.payload[0] === 0xFF) {
+        // (responder→initiator). SPEC §6.7.1: a responder MUST pong when it
+        // has sent nothing for a keepalive interval (else the initiator's
+        // link goes stale) and MAY skip it otherwise; we always pong, which
+        // is allowed and avoids tracking last_outbound. Initiators never get
+        // here with a ping (dropped at the top of handleLinkData). A pong
+        // needs no reply.
+        if (!link.isInitiator && pkt.payload.length >= 1 && pkt.payload[0] === 0xFF) {
           const pong = buildPacket({
             headerType: HEADER_1,
             destType:   DEST_LINK,
@@ -2136,13 +2143,17 @@ async function openLinkToContact(contact, timeoutMs = null) {
   // Resolve patience AFTER the preamble — a path response updates hops.
   if (timeoutMs == null) timeoutMs = defaultLinkTimeoutMs(toHex(contact.destHash));
 
-  // SPEC §6.1.1: stamp the LINKREQUEST key when the destination announced
-  // a link-request cost (§4.7). Skipped if a previous attempt at this cost
-  // timed out this session — retrying would just burn another 15 s.
+  // SPEC §6.1.1: always stamp the LINKREQUEST key — at the cost the
+  // destination announced (§4.7), or LR_COST (12.5) when it announced none.
+  // RNS >= 1.6.2 responders enforce that even for destinations with no
+  // announced cost and silently ignore a key that misses it, which we'd
+  // only see as a link timeout. If a search at this cost already timed out
+  // this session we skip it (another 15 s would be wasted) and send
+  // unstamped — which only RNS <= 1.6.1 responders still accept.
   const destHex = toHex(contact.destHash);
-  const lrCost = contact.lrCost ?? contacts.get(destHex)?.lrCost ?? null;
+  const lrCost = contact.lrCost ?? contacts.get(destHex)?.lrCost ?? LR_COST;
   let link, requestData;
-  if (lrCost && lrStampGaveUp.get(destHex) !== lrCost) {
+  if (lrStampGaveUp.get(destHex) !== lrCost) {
     log('info', `  Stamping link request (cost ${lrCost})…`);
     const r = await Link.createInitiatorStamped(contact.identity.sigPubKey, contact.destHash, lrCost, { mtu: linkMtuForTransport() });
     ({ link, requestData } = r);
@@ -2150,7 +2161,7 @@ async function openLinkToContact(contact, timeoutMs = null) {
       log('info', `  Link request stamped: value ${r.value} in ${(r.ms / 1000).toFixed(1)}s`);
     } else {
       lrStampGaveUp.set(destHex, lrCost);
-      log('info', `  Link-request stamp (cost ${lrCost}) not found in ${(r.ms / 1000).toFixed(1)}s — sending unstamped (accepted unless the node enforces stamps)`);
+      log('err', `  Link-request stamp (cost ${lrCost}) not found in ${(r.ms / 1000).toFixed(1)}s — sending unstamped; RNS >= 1.6.2 nodes will ignore it`);
     }
     if (!radioOn) throw new Error('Radio not on');
   } else {
@@ -3629,7 +3640,9 @@ function outboundTicket(destHex) {
 
 // Stamp an outbound LXMF payload if the recipient requires one (§5.7.4):
 // a 16-byte ticket stamp when we hold a valid ticket, else proof-of-work
-// at the cost from the peer's announce. Returns the (possibly 5-element)
+// at the cost from the peer's announce, over the NON-expanded workblock
+// (the bare message_id) as LXMF 1.3.2 generates it (§5.7.2) — accepted by
+// LXMF >= 1.3, not by LXMF <= 1.2. Returns the (possibly 5-element)
 // payload. The stamp is computed once, before encryption, so retries
 // reuse it. If PoW can't finish we send unstamped — accepted by every
 // peer that doesn't enforce stamps.
@@ -4037,6 +4050,17 @@ async function sendAnnounce({ pathResponse = false } = {}) {
     log('info', '  Announce suppressed (rate limit — last one <60s ago)'); return;
   }
 
+  // SPEC §4.7: RNS 1.6 announces carry a destination stamp, and RNS >= 1.6.2
+  // nodes drop (and never forward) unstamped ones. It's computed once per
+  // identity (seconds of PoW) and persisted. Until it exists we hold the
+  // announce, as upstream's enqueue_stamped_announce does: the generation
+  // job announces as soon as the stamp is ready.
+  const destStamp = await ensureDestStamp();
+  if (!destStamp) {
+    log('info', `  ${pathResponse ? 'Path-response announce' : 'Announce'} held until the announce stamp is ready`);
+    return;
+  }
+
   // Time-gated ratchet rotation (RATCHET_ROTATE_MS): the retired key goes
   // into the persisted ring so in-flight traffic stays decryptable.
   if (!pathResponse && now - lastRatchetRotateAt >= RATCHET_ROTATE_MS) {
@@ -4052,11 +4076,6 @@ async function sendAnnounce({ pathResponse = false } = {}) {
   // We require no inbound stamp, so both cost slots are nil.
   const nameBytes = new TextEncoder().encode(displayName);
   const appData = new Uint8Array(msgpackEncode([nameBytes, null, [SF_COMPRESSION], null]));
-
-  // SPEC §4.7: RNS 1.6 announces carry a destination stamp. It's computed
-  // once per identity (seconds of PoW) and persisted; until it exists we
-  // announce unstamped, which upstream still accepts by default.
-  const destStamp = await ensureDestStamp();
 
   const { destHash, payload, hasRatchet } = await buildAnnounce(
     myIdentity, 'lxmf.delivery', appData, myIdentity.ratchetPubKey,
@@ -4085,7 +4104,7 @@ async function sendAnnounce({ pathResponse = false } = {}) {
   if (pathResponse) lastPathResponseAt = Date.now();
   else lastAnnounceAt = Date.now();
   const label = pathResponse ? 'Path-response announce' : 'Announce';
-  log('ok', `${label} sent as "${displayName}" [${toHex(destHash).substring(0,12)}...]${hasRatchet ? ' (ratchet)' : ''}${destStamp ? ' (stamped)' : ' (unstamped)'}`);
+  log('ok', `${label} sent as "${displayName}" [${toHex(destHash).substring(0,12)}...]${hasRatchet ? ' (ratchet)' : ''} (stamped)`);
 }
 
 // ---- Destination stamp (SPEC §4.7) ------------------------------------
@@ -4133,8 +4152,8 @@ async function ensureDestStamp() {
         myDestStamp = { destHex, stamp: res.stamp };
         try { localStorage.setItem(DSTAMP_KEY_PREFIX + destHex, toHex(res.stamp)); } catch (_) {}
         log('ok', `Announce stamp ready: value ${res.value} after ${res.rounds.toLocaleString()} rounds in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-        // Re-announce so peers get the stamped form now, not in an hour
-        // (after the burst limiter's gap, if we announced unstamped just now).
+        // Send the announce sendAnnounce() held back for the stamp (or, if
+        // none was held, a fresh one now rather than at the next timer).
         if (radioOn) {
           const wait = Math.max(0, ANNOUNCE_MIN_GAP_MS - (Date.now() - lastAnnounceAt)) + 1000;
           setTimeout(() => { if (radioOn) sendAnnounce().catch(() => {}); }, wait);

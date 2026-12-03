@@ -6,7 +6,7 @@ A browser-based Reticulum messaging client. Connects either directly to an [RNod
 
 Nothing to install for the app itself — it's a static page. Your identity, contacts, and messages stay in your browser; only encrypted packets ever leave it.
 
-**Compatible with current Reticulum:** RNS 1.6 / LXMF 1.3, including the proof-of-work **stamps** those versions introduced on announces, link requests, path requests, and messages. Peers that require a stamp to message them get one automatically.
+**Compatible with current Reticulum:** RNS 1.6.2 / LXMF 1.3.2, including the proof-of-work **stamps** those versions introduced on announces, link requests, path requests, and messages. Peers that require a stamp to message them get one automatically.
 
 ## Screenshots
 
@@ -54,7 +54,7 @@ After you choose WebSocket Connect, the client remembers that intent: it reconne
 
 ### First steps once connected
 
-1. **Set your display name** and click **Send Announce** — this tells the network how to reach you. Your address is under *Your Identity*. On first launch the app spends a few seconds (longer on a phone) computing a one-time announce stamp in the background; until it's ready your announces go out unstamped, which current Reticulum still accepts.
+1. **Set your display name** and click **Send Announce** — this tells the network how to reach you. Your address is under *Your Identity*. On first launch the app spends a few seconds (longer on a phone) computing a one-time announce stamp in the background. Announces wait until it's ready, because current Reticulum (RNS 1.6.2) drops unstamped announces.
 2. **Wait for announces** — other nodes appear in the contact list and Nodes view as they announce.
 3. **Open a conversation** — click a contact, type, hit Enter. Or add a contact directly from their QR code / contact card / destination hash via **+ Add / Share**.
 4. **Back up your identity** — *Export Identity* saves your keys as a file. Treat it like a password; anyone with the file can impersonate you.

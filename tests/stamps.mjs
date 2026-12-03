@@ -129,15 +129,19 @@ async function vectors() {
     out.workblocks.push({ material: toHex(material), rounds, sha256: toHex(sha256Sync(stampWorkblock(material, rounds))) });
   }
 
-  // LXMF stamps: expanded workblock over a message_id, integer + fractional cost.
+  // LXMF stamps over a message_id, integer + fractional cost, in both
+  // workblock forms: non-expanded (what LXMF 1.3.2 and we emit) and the
+  // legacy 3000-round expansion (still accepted). Rounds are explicit so
+  // the Python side doesn't depend on the installed RNS's default.
+  ok(stampWorkblock(rnd(32)).length === 32, "default LXMF workblock is not the bare message_id");
   out.lxmf = [];
-  for (const cost of [10, 9.5]) {
+  for (const [cost, rounds] of [[10, 0], [9.5, 0], [10, 3000], [9.5, 3000]]) {
     const messageId = rnd(32);
-    const wb = stampWorkblock(messageId);
+    const wb = stampWorkblock(messageId, rounds);
     const res = await generateStamp(wb, cost, { size: 32 });
     if (!res) throw new Error(`LXMF stamp generation failed at cost ${cost}`);
     ok(stampValid(res.stamp, cost, wb), `own LXMF stamp invalid at cost ${cost}`);
-    out.lxmf.push({ messageId: toHex(messageId), cost, stamp: toHex(res.stamp), value: res.value });
+    out.lxmf.push({ messageId: toHex(messageId), cost, rounds, stamp: toHex(res.stamp), value: res.value });
   }
 
   // Stamped LXMF messages (§5.7): PoW and ticket. The fields map is

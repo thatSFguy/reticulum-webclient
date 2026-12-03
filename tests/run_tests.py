@@ -100,7 +100,12 @@ def scenario_announce(vectors, results):
         results.append(False)
         return
 
-    if Identity.validate_announce(pkt):
+    # This vector is deliberately unstamped (tests/stamps.mjs covers the
+    # §4.7 stamped form). RNS >= 1.6.2 enforces announce stamps by default
+    # and returns the truthy string "no_stamp", so turn enforcement off and
+    # require exactly True: we're testing framing + signature here.
+    RNS.Transport.STAMPS_ENFORCED = False
+    if Identity.validate_announce(pkt) is True:
         print(f"   {OK} RNS.Identity.validate_announce accepted ratchet announce")
         results.append(True)
     else:
