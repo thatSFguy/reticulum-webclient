@@ -2120,12 +2120,19 @@ async function closeAllLinks() {
 // RTT at 1 hop on SF11 and stretches its patience ×4 on the mesh) — so every
 // link timed out, and the re-establish retries congested the channel until
 // nothing got through. A timeout shorter than the real RTT doesn't fail
-// fast, it fails FOREVER. LoRa-class transports get hop-scaled patience;
-// ws/rnsd keeps the snappy default.
+// fast, it fails FOREVER. LoRa-class transports get hop-scaled patience.
+// ws/rnsd follows upstream: first-hop timeout + ESTABLISHMENT_TIMEOUT_PER_HOP
+// (6 s) per hop, ~6 + 6×hops s on TCP (RNS Link.__init__). The old flat
+// 15 s gave up on anything past ~2 hops long before upstream would — e.g.
+// a 7-hop NomadNet node, which upstream waits ~48 s for. Floor of 15 s (the
+// old value, so near links don't get less), cap of 120 s for the UI.
+const LINK_TIMEOUT_PER_HOP_MS = 6000;   // RNS Link.ESTABLISHMENT_TIMEOUT_PER_HOP
 function defaultLinkTimeoutMs(destHashHex) {
-  if (announceClass(activeTransport) !== 'lora') return 15000;
   const info = pathTable.get(destHashHex);
   const hops = info && Number.isFinite(info.hops) ? Math.max(1, info.hops) : 1;
+  if (announceClass(activeTransport) !== 'lora') {
+    return Math.min(120000, Math.max(15000, LINK_TIMEOUT_PER_HOP_MS * (hops + 1)));
+  }
   return Math.min(180000, 60000 + (hops - 1) * 30000);
 }
 
