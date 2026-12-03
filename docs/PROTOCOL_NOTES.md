@@ -838,6 +838,9 @@ them.
 | `c3502fd`   | Add a version badge in the header                                        |
 | `8d66ecc`   | v0.41.0 — RNS 1.6.2 / LXMF 1.3.2 stamp enforcement (§20–§22)              |
 | `19beaa4`   | tools: rns_responder disables LR stamp enforcement (RNS 1.6.2 default)   |
+| `93db990`   | v0.41.2 — hop-scaled link establishment timeout on TCP (§23)              |
+| `345964e`   | v0.41.3 — NomadNet: fetch unknown nodes from the network (§24)           |
+| `28a4515`   | v0.41.4 — auto-pick the nearest propagation node (§25)                    |
 
 ---
 
@@ -983,3 +986,78 @@ doesn't tear a link down while other traffic is arriving.
 
 `reticulum-specifications/SPEC.md` §6.7.1 / §6.7.5 and the 2026-12-03
 "keepalive replies are conditional" entry in its README.
+
+---
+
+## 23. Link establishment timeout must scale with hops
+
+### Finding
+
+Upstream gives a link `first_hop_timeout + ESTABLISHMENT_TIMEOUT_PER_HOP
+× max(1, hops)` to come up, with `ESTABLISHMENT_TIMEOUT_PER_HOP =
+DEFAULT_PER_HOP_TIMEOUT = 6` s. On a TCP first hop that is about
+6 + 6×hops seconds: ~48 s for a 7-hop node. Through v0.41.1 the client
+waited a flat 15 s on ws/rnsd at any distance, so it gave up on
+multi-hop NomadNet and propagation nodes that upstream clients reach.
+
+### Fix
+
+`defaultLinkTimeoutMs` in `js/app.js`: on ws/rnsd, 6 s × (hops + 1), with
+a 15 s floor and a 120 s cap. The hop count comes from the path response
+that the pre-link path request produces. LoRa-class bearers keep their own
+longer schedule.
+
+### Source
+
+`reticulum-specifications/SPEC.md` §16 (`pending_links` aging) and
+`tools/verify_transport_paths.py` there (`ESTABLISHMENT_TIMEOUT_PER_HOP *
+max(1, remaining_hops)`).
+
+---
+
+## 24. A missing announce is recoverable: ask for it
+
+### Finding
+
+To open a link we need the destination's 64-byte public key, which we
+only get from its announce. A leaf can't wait for the next periodic
+announce, which may be hours away. A path request makes transport nodes
+replay the announce they cached (SPEC §7.1), and the path-response
+announce is processed like any other.
+
+The node store makes this common: it is capped (5000 rows, oldest
+pruned first), and on a busy public hub hundreds of rows churn out every
+few minutes. Through v0.41.2 the NomadNet browser failed locally with
+"node not seen yet" whenever the row was gone, without sending anything
+to the network.
+
+### Fix
+
+`nnNodeContact` sends a path request when the row or its key is missing,
+waits up to 3 s for `handleAnnounce` to store the replayed announce, then
+proceeds. It reports the node unreachable only if nothing answers.
+Retention also protects bookmarked NomadNet nodes alongside
+conversation-linked ones. Contacts added by bare hash already used the
+same recovery (`recoverContactKey`).
+
+---
+
+## 25. Propagation-node choice: nearest, not most recent
+
+### Finding
+
+Public hubs relay announces from very far away, and some arrive with hop
+counts of 80–120, which in practice means routing loops. Picking the
+*most recently heard* propagation node, as auto mode did through v0.41.3,
+regularly landed on such a node. The link never came up and the sync
+failed, while a 10-hop node synced in under a second.
+
+### Fix
+
+`pnPickAuto` in `js/app.js`: among active nodes (announce element [2] not
+false) heard in the last 24 h with distance ≤ 32 hops, pick the fewest
+hops, breaking ties by most recently heard. If none qualifies, fall back
+to the most recent active node. Node rows store the announce's `hops`.
+Distance is the smaller of that and the session path table, because the
+same node can be heard over several routes. A node pinned by the user in
+Settings always wins.

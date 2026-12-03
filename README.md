@@ -26,7 +26,7 @@ The Go WebSocket bridge (`tools/ws_bridge.go`) bridging a browser to a public `r
 
 - **End-to-end encrypted messaging** with Sideband, MeshChat, NomadNet, and any other LXMF client — text, file and image attachments (several per message), voice messages (Opus), emoji reactions, and reply threading. Per-message delivery states (sending → sent ✓ → delivered ✓✓), with automatic retries and a *failed* state.
 - **Signature checks you can see** — a message whose signature doesn't match the sender's key is flagged *⚠ signature invalid*; one from a sender whose key hasn't been heard yet is tagged *unverified*.
-- **Offline messages** — fetches mail that a propagation node held for you while you were away, on connect and every 15 minutes.
+- **Offline messages** — fetches mail that a propagation node held for you while you were away, on connect and every 15 minutes. By default it uses the nearest propagation node heard recently; you can pin a different one in Settings.
 - **Location sharing** — send your current position once, after reviewing it (never background tracking).
 - **Three ways onto the network:** an RNode LoRa modem over Bluetooth or USB (no internet, no server), any `rnsd` daemon over a small WebSocket bridge (works in every browser, including iOS), or an agnostic-LoRa-Net BLE mesh node.
 - **NomadNet browser** — pages, links, forms, tables, and file downloads, with bookmarks and history.
@@ -59,7 +59,9 @@ After you choose WebSocket Connect, the client remembers that intent: it reconne
 3. **Open a conversation** — click a contact, type, hit Enter. Or add a contact directly from their QR code / contact card / destination hash via **+ Add / Share**.
 4. **Back up your identity** — *Export Identity* saves your keys as a file. Treat it like a password; anyone with the file can impersonate you.
 
-To browse NomadNet, open the **Browser** view and pick a node from the directory (or paste a node hash).
+To browse NomadNet, open the **Browser** view and pick a node from the directory (or paste a node hash). A node the app hasn't heard yet is requested from the network automatically; if nothing answers, the page reports the node as unreachable.
+
+Troubleshooting: *Settings → Diagnostics log* shows what the app is doing. On a busy hub, routine traffic from the whole network is hidden by default; tick **Show network traffic** to see every announce and path request too.
 
 To share your current position, open a conversation and tap the **location pin** beside the attachment button. Allow browser location access, review the coordinates, reported accuracy and timestamp, optionally include a map link, then choose **Add to message** and **Send**. HTTPS is required. This requests one position only, never background tracking; no location is transmitted automatically. Opening the optional map link shares its coordinates with OpenStreetMap.
 
