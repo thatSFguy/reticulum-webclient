@@ -25,6 +25,12 @@ Upstream references used throughout this document:
 * `/c/Users/rob/AppData/Local/Programs/Python/Python313/site-packages/RNS/` —
   the installed Python RNS 1.1.4 used by the `tools/` verifiers.
 
+The early findings (§1–§16) predate the sibling `reticulum-specifications`
+repo. Its `SPEC.md`, verified against the current Python RNS / LXMF, is now
+the authoritative reference, and code comments cite it as `SPEC §…`. The
+later findings (§20 onward) are written against it and against RNS 1.6.2 /
+LXMF 1.3.2.
+
 ---
 
 ## 1. Destination hash formula
@@ -410,7 +416,9 @@ Full responder-side state machine, confirmed against
 
 8. **Handle inbound content packets** (`context=0x00`), teardown
    (`context=0xFC LINKCLOSE`, data = encrypted link_id), and
-   keepalives (`context=0xFA`, can be ignored for short sessions).
+   keepalives (`context=0xFA`, can be ignored for short sessions; a
+   responder should pong a `0xFF` ping, and §22 covers the initiator
+   side).
 
 ### Source
 
@@ -758,6 +766,10 @@ LRPROOF **byte-identical** to ours in every field except the random
 ephemeral X25519 pub and the resulting signature. This is the test
 that definitively closed "the LRPROOF format is right."
 
+Since RNS 1.6.2 the tool sets `Transport.LR_STAMPS_ENFORCED = False`
+after starting RNS. Its random LINKREQUEST is unstamped, and 1.6.2 would
+otherwise refuse it (§20) before reaching the LRPROOF code under test.
+
 ### `tools/verify_announce.py <identity.json> [--name WebClient]`
 
 Builds an `lxmf.delivery` announce with RNS using the web client's
@@ -790,8 +802,10 @@ record so older references to "§18" still make sense:
 
 The authoritative list of deliberately deferred work is the
 "Deferred (Not In Scope)" section of `CLAUDE.md`: propagation-node
-*submission* (we only retrieve), multi-hop transport, LXMF stamps,
-IFAC, GROUP destinations, and multi-segment (> 1 MiB) Resources.
+*submission* (we only retrieve), multi-hop transport, inbound LXMF
+stamp enforcement and ticket issuing (we stamp outbound, §20–§21, but
+require nothing inbound), IFAC, GROUP destinations, and multi-segment
+(> 1 MiB) Resources.
 
 ---
 
@@ -822,3 +836,150 @@ them.
 | `3061593`   | Fall back to unstripped msgpack for LXMF signature verification          |
 | `e8deb9f`   | Send link packet receipt after each received content packet              |
 | `c3502fd`   | Add a version badge in the header                                        |
+| `8d66ecc`   | v0.41.0 — RNS 1.6.2 / LXMF 1.3.2 stamp enforcement (§20–§22)              |
+| `19beaa4`   | tools: rns_responder disables LR stamp enforcement (RNS 1.6.2 default)   |
+
+---
+
+## 20. RNS 1.6.2 enforces stamps, and failures are silent
+
+### Finding
+
+RNS 1.6 added proof-of-work stamps on announces (§4.7 of SPEC), path
+requests (§7.1) and link requests (§6.1.1), but through 1.6.1 nothing
+enforced them. RNS 1.6.2 turns enforcement on by default:
+
+| What | Required by a 1.6.2 node | Where it is checked |
+|---|---|---|
+| Announce | destination stamp of value ≥ `destination_cost` (23.5) | every hop: transports neither accept nor forward a failing announce |
+| Path request | 64-byte stamped form at `pr_cost` (15.8) | `preprocess_inbound`, so leaves and transports alike |
+| Link request | ephemeral X25519 key meeting the destination's link cost | the responder; the cost is **12.5 (`LR_COST`) even if the destination announced none** |
+
+`[stamps] enforce_stamps = no` does **not** turn this off: the option
+can only switch enforcement on. Only code that sets
+`RNS.Transport.STAMPS_ENFORCED` / `LR_STAMPS_ENFORCED = False` restores
+the 1.6.1 behaviour.
+
+Every failure is silent. An unstamped announce is counted as "filtered"
+and dropped, not reported. An unstamped path request gets no response.
+A link request that misses the cost gets no LRPROOF, so the initiator
+sees an ordinary establishment timeout.
+
+### Why it matters
+
+Before v0.41.0 the client stamped a link request only when the peer had
+announced an `lr_cost`, and fell back to unstamped announces and path
+requests while a stamp was missing. Against 1.6.2 those all fail.
+Typical symptoms: NomadNet pages time out, link delivery fails, and peers
+never see our announce on first launch. None of these produce an error
+anywhere.
+
+A 1.6.2 transport node also drops unstamped announces from **other**
+peers. A peer on pre-1.6 software is invisible through such a node, and
+nothing on our side can change that.
+
+### Source
+
+`reticulum-specifications/SPEC.md` §4.7, §6.1.1, §7.1 (RNS 1.6.2 pin:
+`RNS/Transport.py:192-197`, the `STAMPS_ENFORCED`, `LR_STAMPS_ENFORCED`
+and `ALWAYS_STAMP_LRS` defaults; `RNS/Destination.py:433-434`, the
+`get_link_cost()` fallback to `LR_COST`). Verified upstream by
+`tools/verify_link_request_stamp.py`, `verify_announce_stamp.py` and
+`verify_path_request.py` in that repo.
+
+### Fix
+
+v0.41.0 stamps everything it sends:
+
+* **Announces** are held until the one-time destination stamp (value 25,
+  persisted per identity) exists. The generation job announces as soon as
+  it finishes, which mirrors upstream's `enqueue_stamped_announce`.
+* **Path requests** always try the stamped 64-byte form. The unstamped
+  fallback after a timeout is logged as an error.
+* **Link requests** are stamped at the announced `lr_cost`, else
+  `LR_COST` (12.5), which takes a few thousand hashes. If the search times
+  out (15 s), the request goes out unstamped, which is logged as an error.
+
+When debugging a timeout, first check the log for "(stamped)".
+
+**Testing gotcha:** under enforcement `Identity.validate_announce`
+returns the string `"no_stamp"` (or `"invalid_stamp"`), which is truthy.
+A test written as `if validate_announce(pkt):` passes on an unstamped
+announce. Compare with `is True`, and turn enforcement off explicitly in
+tests that deliberately use unstamped vectors (`tests/run_tests.py`).
+
+---
+
+## 21. LXMF stamps: non-expanded workblock since LXMF 1.3.2
+
+### Finding
+
+An LXMF proof-of-work stamp is a 32-byte value such that
+`SHA-256(workblock || stamp)` meets the recipient's cost. Through LXMF
+1.3.1 the workblock was the `message_id` expanded by 3000 rounds of
+256-byte HKDF into 768 kB. LXMF 1.3.2 generates over the **bare
+`message_id`** (`WORKBLOCK_EXPAND_ROUNDS = 0`). The old values survive as
+`*_LEGACY` constants (3000 for messages, 1000 for propagation, 25 for
+peering) and are used only for validation.
+
+Acceptance by recipient version:
+
+| Recipient | Non-expanded (what we send) | Expanded 3000-round |
+|---|---|---|
+| LXMF ≥ 1.3 | accepted (checked first) | accepted |
+| LXMF ≤ 1.2 | **rejected** | accepted |
+
+### Why it matters
+
+Matching upstream makes stamping far cheaper in the browser, since there
+is no 768 kB workblock to build before the search. The cost is that a
+peer on LXMF ≤ 1.2 that *also* requires a stamp rejects our messages,
+and only if it enforces stamps. Upstream labels the non-expanded check
+"transitory", but it is what upstream itself now emits.
+
+### Source
+
+`reticulum-specifications/SPEC.md` §5.7.2 and its two-form callout
+(`LXMF/LXStamper.py:16-21`, `RNS/Stamps.py:46`).
+
+### Fix
+
+`js/stamps.js` sets `WORKBLOCK_EXPAND_ROUNDS = 0`, so
+`stampWorkblock(messageId)` returns the `message_id` itself.
+`WORKBLOCK_EXPAND_ROUNDS_LEGACY = 3000` is kept for tests.
+`tests/stamps.mjs` emits vectors in both forms with explicit round
+counts, so `tests/run_stamps.py` validates them regardless of the
+installed RNS default.
+
+---
+
+## 22. Link keepalives are asymmetric
+
+### Finding
+
+Only the link **initiator** sends `0xFF` pings (context `0xFA`), and only
+the responder answers with `0xFE`. Upstream has two rules that an
+earlier SPEC revision got wrong:
+
+* An **initiator discards an inbound `0xFF`** before updating
+  `last_inbound`. A ping sent to an initiator neither keeps the link
+  alive nor gets a pong (`RNS/Link.py:1051`).
+* A **responder pongs only when it has sent nothing for one keepalive
+  interval** (`RNS/Link.py:1254`). Other outbound traffic already
+  refreshes the initiator. The SPEC now says a responder MUST pong when it
+  has been silent and MAY skip the pong otherwise. Correspondingly, an
+  initiator must not treat a missing pong as failure while other link
+  traffic is arriving.
+
+### Fix
+
+`handleLinkData` in `js/app.js` returns early for an inbound `0xFF` on a
+link we initiated, before touching `lastInbound`. As a responder we still
+pong every ping. That is allowed, and it avoids tracking `last_outbound`.
+Our stale watchdog keys off any inbound traffic, so a missing pong
+doesn't tear a link down while other traffic is arriving.
+
+### Source
+
+`reticulum-specifications/SPEC.md` §6.7.1 / §6.7.5 and the 2026-12-03
+"keepalive replies are conditional" entry in its README.
