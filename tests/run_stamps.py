@@ -80,10 +80,10 @@ def main():
 
     print(f"{INFO} generated LXMF stamps")
     for s in v["lxmf"]:
-        wb = Stamps.stamp_workblock(bytes.fromhex(s["messageId"]))
+        wb = Stamps.stamp_workblock(bytes.fromhex(s["messageId"]), expand_rounds=s["rounds"])
         st = bytes.fromhex(s["stamp"])
-        check(Stamps.stamp_valid(st, s["cost"], wb), f"LXMF stamp at cost {s['cost']} accepted by RNS")
-        check(Stamps.stamp_value(wb, st) == s["value"], f"LXMF stamp value {s['value']} agrees")
+        check(Stamps.stamp_valid(st, s["cost"], wb), f"LXMF stamp at cost {s['cost']} ({s['rounds']} rounds) accepted by RNS")
+        check(Stamps.stamp_value(wb, st) == s["value"], f"LXMF stamp value {s['value']} ({s['rounds']} rounds) agrees")
 
     print(f"{INFO} stamped LXMF message (LXMF {getattr(LXMF, '__version__', '?')})")
     lm = v["lxmfMessage"]
@@ -93,8 +93,8 @@ def main():
     check(m.signature_validated, "LXMF validates the signature of the stamped message")
     check(m.stamp is not None and m.stamp.hex() == lm["pow"]["stamp"], "LXMF extracts the 32-byte stamp")
     check(m.validate_stamp(lm["cost"]), f"LXMessage.validate_stamp({lm['cost']}) accepts the PoW stamp")
-    check(LXStamper.stamp_valid(m.stamp, lm["cost"], LXStamper.stamp_workblock(m.message_id)),
-          "stamp valid over the EXPANDED workblock (what LXMF <= 1.2 requires)")
+    check(LXStamper.stamp_valid(m.stamp, lm["cost"], LXStamper.stamp_workblock(m.message_id, expand_rounds=0)),
+          "stamp valid over the NON-EXPANDED workblock (what LXMF 1.3.2 emits)")
     t = LXMF.LXMessage.unpack_from_bytes(bytes.fromhex(lm["ticket"]["bytes"]))
     check(t.signature_validated and t.message_id.hex() == lm["messageId"], "ticket-stamped message: id + signature")
     check(t.validate_stamp(99, tickets=[bytes.fromhex(lm["ticket"]["ticket"])]) and t.stamp_value == LXMF.LXMessage.COST_TICKET,

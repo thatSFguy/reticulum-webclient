@@ -112,13 +112,14 @@ Everything from the original phased plan shipped long ago, plus a lot the plan d
 
 - Announces (send/receive/validate, ratchet field, display names, path responses)
 - **Announce stamps** (§4.7, RNS 1.6) — validate/strip the trailer and record the
-  peer's link-request cost; generate our own destination stamp once (persisted)
-- **Link-request stamps** (§6.1.1) — stamped ephemeral X25519 key when the destination
-  announced a cost (falls back to unstamped on timeout); **stamped path requests**
+  peer's link-request cost; generate our own destination stamp once (persisted) and
+  hold announces until it exists (RNS 1.6.2 drops unstamped announces)
+- **Link-request stamps** (§6.1.1) — every LINKREQUEST's ephemeral X25519 key is stamped,
+  at the announced cost or LR_COST 12.5 (RNS 1.6.2 enforces it); **stamped path requests**
   (§7.1, 64-byte form with ephemeral transport_id); inbound path? lengths per §7.2.1
 - **LXMF stamps** (§5.7) — proof-of-work stamp on outbound messages/reactions to peers
-  that announce a stamp cost; 16-byte ticket stamps when a peer gave us a ticket
-  (fields[0x0C]); stamped-message message_id taken from the wire prefix (§5.6.1)
+  that announce a stamp cost, over the non-expanded workblock (LXMF 1.3.2); 16-byte
+  ticket stamps when a peer gave us a ticket (fields[0x0C]); stamped-message message_id taken from the wire prefix (§5.6.1)
 - Opportunistic LXMF send/receive with delivery proofs and retries
 - **Ratchets** — encrypt to the peer's announced ratchet key; rotate our own
 - **Links** — handshake, session crypto, LXMF-over-Link; link MTU negotiated per bearer

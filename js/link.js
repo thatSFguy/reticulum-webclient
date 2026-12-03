@@ -297,15 +297,16 @@ export class Link {
     return { link, requestData };
   }
 
-  // SPEC §6.1.1 (RNS >= 1.6): when the destination announced a link-request
-  // cost (§4.7 trailer), the initiator's ephemeral X25519 key is itself a
-  // proof-of-work stamp: SHA-256(dest_hash || ed25519_pub || x25519_pub)
-  // must meet target(lr_cost). The Ed25519 key is drawn first because it
-  // fixes the material; X25519 keys are then searched. No bytes change on
-  // the wire. Upstream gives up after LINK_STAMP_TIMEOUT and closes the
-  // link; we instead fall back to an unstamped request, which responders
-  // accept unless they enforce stamps. Resolves { link, requestData,
-  // stamped, value, ms }.
+  // SPEC §6.1.1 (RNS >= 1.6): the initiator's ephemeral X25519 key is
+  // itself a proof-of-work stamp: SHA-256(dest_hash || ed25519_pub ||
+  // x25519_pub) must meet target(lr_cost), where lr_cost is the cost the
+  // destination announced (§4.7 trailer) or LR_COST when it announced none
+  // — RNS >= 1.6.2 initiators always stamp, and responders enforce it.
+  // The Ed25519 key is drawn first because it fixes the material; X25519
+  // keys are then searched. No bytes change on the wire. Upstream gives up
+  // after LINK_STAMP_TIMEOUT and closes the link; we instead fall back to
+  // an unstamped request, which only RNS <= 1.6.1 responders accept.
+  // Resolves { link, requestData, stamped, value, ms }.
   static async createInitiatorStamped(peerLongTermSigPub, peerDestHash, lrCost, { timeoutMs = LINK_STAMP_TIMEOUT_MS, mtu = BASE_MTU } = {}) {
     const cost = Number(lrCost);
     if (!(cost > 0) || cost > LINK_COST_CAP) {

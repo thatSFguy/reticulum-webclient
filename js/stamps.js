@@ -1,5 +1,5 @@
 // js/stamps.js — Reticulum / LXMF proof-of-work stamps (SPEC §5.7.2, §4.7,
-// §6.1.1, §7.1). A port of RNS/Stamps.py (RNS 1.6.1).
+// §6.1.1, §7.1). A port of RNS/Stamps.py (RNS 1.6.2).
 //
 // One primitive covers every stamp kind upstream uses:
 //
@@ -10,7 +10,7 @@
 //   announce  (§4.7)     dest_hash||public_key||name_hash   14 B  gen 25.0 / req 23.5
 //   path req  (§7.1)     dest_hash||tag                     14 B  15.8
 //   link req  (§6.1.1)   dest_hash||ed25519_pub             the X25519 pub itself
-//   LXMF msg  (§5.7.2)   HKDF-expanded message_id (768 kB)  32 B  peer's stamp_cost
+//   LXMF msg  (§5.7.2)   message_id (not expanded)          32 B  peer's stamp_cost
 //
 // Costs are fractional: an 8.8 fixed-point value whose target comes from
 // the upstream mantissa table (TAB) — NOT from floating-point 2**x, which
@@ -42,8 +42,12 @@ export const STAMPLENGTH         = 14;     // announce / path-request stamp byte
 export const LXMF_STAMP_SIZE     = 32;
 export const EXTPAYLOADMARKER    = 0xC1;
 export const EXTPAYLOADLENGTH    = 18;     // marker + flags + stamp(14) + cost(2)
-export const WORKBLOCK_EXPAND_ROUNDS    = 3000;
-export const WORKBLOCK_EXPAND_ROUNDS_PN = 1000;
+// SPEC §5.7.2: since LXMF 1.3.2 stamps are generated over the bare material
+// (0 rounds). The HKDF-expanded forms are kept as *_LEGACY: LXMF 1.3.x still
+// accepts them, and LXMF <= 1.2 accepts only them.
+export const WORKBLOCK_EXPAND_ROUNDS           = 0;
+export const WORKBLOCK_EXPAND_ROUNDS_LEGACY    = 3000;
+export const WORKBLOCK_EXPAND_ROUNDS_PN_LEGACY = 1000;
 export const COST_TICKET         = 0x100;
 export const LINK_STAMP_TIMEOUT_MS = 15000;  // RNS Transport.LINK_STAMP_TIMEOUT
 export const PR_STAMP_TIMEOUT_MS   = 15000;  // RNS Transport.PR_STAMP_TIMEOUT
