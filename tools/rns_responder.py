@@ -114,6 +114,12 @@ def main():
     args = ap.parse_args()
 
     setup_quiet_reticulum()
+    # RNS >= 1.6.2 refuses LINKREQUESTs whose ephemeral key misses the
+    # destination's link cost (SPEC §6.1.1, LR_STAMPS_ENFORCED defaults on
+    # and the config can't turn it off). This tool compares LRPROOF bytes,
+    # not stamps, and its random request is unstamped — so switch it off.
+    if hasattr(Transport, "LR_STAMPS_ENFORCED"):
+        Transport.LR_STAMPS_ENFORCED = False
     identity = load_identity(args.identity)
     dest = Destination(identity, Destination.IN, Destination.SINGLE, "lxmf", "delivery")
     print(f".. responder destination hash : {dest.hash.hex()}")
