@@ -829,6 +829,15 @@ async function pruneNodeStore() {
     const idHash = contacts.get(h)?.identityHash;
     if (idHash) protectedHashes.add(idHash);
   }
+  // Bookmarked NomadNet nodes too (url = "<32-hex dest>:<path>"): on a busy
+  // hub hundreds of rows churn out every few minutes, and losing a
+  // bookmarked node's key means the browser has to fetch it again.
+  try {
+    for (const b of await getAllBookmarks()) {
+      const h = String(b.url || '').slice(0, 32).toLowerCase();
+      if (/^[0-9a-f]{32}$/.test(h)) protectedHashes.add(h);
+    }
+  } catch (_) { /* bookmarks unavailable — protect conversations only */ }
 
   const candidates = all
     .filter((n) => !protectedHashes.has(n.hash) && !protectedHashes.has(n.identityHash))
@@ -842,7 +851,7 @@ async function pruneNodeStore() {
     log('err', `Node retention prune failed: ${e.message}`);
     return;
   }
-  log('info', `Node retention: pruned ${victims.length} oldest node${victims.length === 1 ? '' : 's'} (store held ${all.length}, cap ${NODE_STORE_CAP}, ${all.length - candidates.length} conversation-linked rows protected)`);
+  log('info', `Node retention: pruned ${victims.length} oldest node${victims.length === 1 ? '' : 's'} (store held ${all.length}, cap ${NODE_STORE_CAP}, ${all.length - candidates.length} conversation/bookmark rows protected)`);
   scheduleRenderNodesList();
 }
 
@@ -2735,12 +2744,32 @@ function nnSetAddress(destHashHex, path) {
 }
 
 // Build a contact-shaped object for a nomadnetwork.node from its stored
-// announce so openLinkToContact can establish a Link.
+// announce so openLinkToContact can establish a Link. If we've never heard
+// the node (a link from another page, a typed address) or its row was
+// pruned, ask the network for it: a path? request makes transport nodes
+// replay the node's cached announce (SPEC §7.1), which handleAnnounce
+// stores — the same recovery contacts added by bare hash use.
 async function nnNodeContact(destHashHex) {
-  const nodes = await getAllNodes();
-  const node = nodes.find(n => n.hash === destHashHex);
-  if (!node) throw new Error('node not seen yet — wait for its announce');
-  if (!node.publicKey || node.publicKey.length !== 64) {
+  const hasKey = (n) => n && n.publicKey && n.publicKey.length === 64;
+  let node = await getNode(destHashHex);
+  if (!hasKey(node) && radioOn) {
+    log('info', `  NomadNet: ${node ? 'stored announce has no key' : 'node not in local store'} — requesting its announce (path?)`);
+    const got = await requestPath(hexToBytes(destHashHex));
+    // The path-request promise resolves before handleAnnounce has finished
+    // storing the row — poll briefly instead of racing it.
+    const deadline = Date.now() + (got ? 3000 : 250);
+    for (;;) {
+      node = await getNode(destHashHex);
+      if (hasKey(node) || Date.now() >= deadline) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  if (!node) {
+    throw new Error(radioOn
+      ? 'node unreachable — no announce for it on the network (offline, or not reachable from this hub)'
+      : 'node not seen yet — connect to request its announce');
+  }
+  if (!hasKey(node)) {
     throw new Error('node announce predates browser support — wait for a fresh announce');
   }
   const identity = new Identity();
