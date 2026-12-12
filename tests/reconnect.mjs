@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ReconnectController } from '../js/reconnect.js';
 
-function fixture({ remembered = false, session = true } = {}) {
+function fixture({ remembered = false, session = true, isIOS = false } = {}) {
   const document = new EventTarget(); document.hidden = false;
   const window = new EventTarget();
   const navigator = { onLine: true };
@@ -18,7 +18,7 @@ function fixture({ remembered = false, session = true } = {}) {
     storage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) },
     document, window, navigator, jitter: () => 0, now: () => state.time,
     setTimer: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
-    clearTimer: id => timers.delete(id),
+    clearTimer: id => timers.delete(id), isIOS,
   });
   return { controller, state, document, window, navigator, saved, timers };
 }
@@ -32,8 +32,45 @@ test('refresh restores only a previously requested connection', async () => {
   assert.ok(remembered.state.connected);
 });
 
-test('locking pauses without retries; returning reconnects once', async () => {
+test('desktop: a hidden tab stays connected (issue #23)', async () => {
   const f = fixture(); await f.controller.start();
+  f.document.hidden = true; f.document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(f.state.connected);
+  assert.equal(f.state.disconnects, 0);
+  // A socket that drops while hidden is retried, not left down.
+  f.state.connected = false; f.controller.lost();
+  assert.equal(f.timers.size, 1);
+  const [id, timer] = [...f.timers][0]; f.timers.delete(id); timer.fn(); await flush();
+  assert.ok(f.state.connected);
+  f.document.hidden = false; f.document.dispatchEvent(new Event('visibilitychange')); await flush();
+  assert.equal(f.state.connects, 2);
+});
+
+test('freeze pauses without retries; resume reconnects', async () => {
+  const f = fixture(); await f.controller.start();
+  f.document.dispatchEvent(new Event('freeze'));
+  assert.equal(f.state.connected, false);
+  f.state.connected = false; f.controller.lost();
+  assert.equal(f.timers.size, 0);
+  f.document.dispatchEvent(new Event('resume')); await flush();
+  assert.equal(f.state.connects, 2);
+  assert.ok(f.state.connected);
+});
+
+test('bfcache pagehide pauses; plain unload pagehide does not', async () => {
+  const f = fixture(); await f.controller.start();
+  const unload = new Event('pagehide'); unload.persisted = false;
+  f.window.dispatchEvent(unload);
+  assert.equal(f.state.disconnects, 0);
+  const cached = new Event('pagehide'); cached.persisted = true;
+  f.window.dispatchEvent(cached);
+  assert.equal(f.state.connected, false);
+  f.window.dispatchEvent(new Event('pageshow')); await flush();
+  assert.ok(f.state.connected);
+});
+
+test('iOS: locking pauses without retries; returning reconnects once', async () => {
+  const f = fixture({ isIOS: true }); await f.controller.start();
   f.document.hidden = true; f.document.dispatchEvent(new Event('visibilitychange'));
   assert.equal(f.state.connected, false);
   assert.equal(f.timers.size, 0);

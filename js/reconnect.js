@@ -1,13 +1,33 @@
 // Restore an explicitly requested WebSocket connection, never background iOS.
+//
+// A hidden tab stays connected: desktop and Android browsers keep
+// WebSockets open in background tabs (they only throttle timers), and a
+// messaging client that drops off the network whenever its window isn't
+// in front loses every message sent to it meanwhile (issue #23). We pause
+// only when the page is really suspended — the Page Lifecycle `freeze`
+// event, or `pagehide` into the back/forward cache — and reconnect on
+// `resume` / `pageshow` / becoming visible if the socket died.
+//
+// iOS is the exception: it silently kills a backgrounded page's sockets,
+// so there we still pause whenever the page is hidden and reconnect when
+// it comes back.
 'use strict';
+
+function detectIOS(navigator) {
+  const ua = String(navigator?.userAgent || '');
+  // iPadOS 13+ reports itself as a Mac; touch support gives it away.
+  return /iP(hone|ad|od)/.test(ua) ||
+    (navigator?.platform === 'MacIntel' && Number(navigator?.maxTouchPoints) > 1);
+}
 
 export class ReconnectController {
   constructor({ connect, disconnect, isConnected, checkSession, onState,
     storage = globalThis.localStorage, document = globalThis.document, window = globalThis.window,
     navigator = globalThis.navigator, setTimer = (...args) => globalThis.setTimeout(...args),
-    clearTimer = id => globalThis.clearTimeout(id), jitter = Math.random, now = Date.now }) {
+    clearTimer = id => globalThis.clearTimeout(id), jitter = Math.random, now = Date.now,
+    isIOS = detectIOS(navigator) }) {
     Object.assign(this, { connect, disconnect, isConnected, checkSession, onState, storage,
-      document, window, navigator, setTimer, clearTimer, jitter, now });
+      document, window, navigator, setTimer, clearTimer, jitter, now, isIOS });
     this.wanted = false;
     this.connecting = false;
     this.authPaused = false;
@@ -15,16 +35,27 @@ export class ReconnectController {
     this.failures = 0;
     this.timer = null;
     this.connectedAt = null;
+    this.suspended = false;   // page frozen or parked in the bfcache
+    const wake = () => { this.suspended = false; this.resume(); };
     this.document.addEventListener('visibilitychange', () => {
-      if (this.document.hidden) this.pause('paused'); else this.resume();
+      if (!this.document.hidden) wake();
+      else if (this.isIOS) this.pause('paused');
     });
-    this.window.addEventListener('pagehide', () => this.pause('paused'));
-    this.window.addEventListener('pageshow', () => this.resume());
+    this.document.addEventListener('freeze', () => { this.suspended = true; this.pause('paused'); });
+    this.document.addEventListener('resume', wake);
+    // A non-persisted pagehide is the page unloading; its socket goes with it.
+    this.window.addEventListener('pagehide', (e) => {
+      if (e?.persisted || this.isIOS) { this.suspended = !!e?.persisted; this.pause('paused'); }
+    });
+    this.window.addEventListener('pageshow', wake);
     this.window.addEventListener('offline', () => this.pause('offline'));
     this.window.addEventListener('online', () => this.resume());
   }
 
-  usable() { return !this.document.hidden && this.navigator.onLine !== false; }
+  usable() {
+    if (this.suspended || this.navigator.onLine === false) return false;
+    return !(this.isIOS && this.document.hidden);
+  }
 
   persist() {
     // This flag is connection intent, never an authentication secret.
@@ -61,7 +92,7 @@ export class ReconnectController {
 
   resume() {
     if (!this.wanted) return;
-    if (!this.usable()) { this.pause(this.document.hidden ? 'paused' : 'offline'); return; }
+    if (!this.usable()) { this.pause(this.navigator.onLine === false ? 'offline' : 'paused'); return; }
     this.authPaused = false;
     if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = null;
