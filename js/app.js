@@ -5929,6 +5929,40 @@ $('btn-send').addEventListener('click', sendMessage);
 $('msg-content').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
 });
+
+// Keep the open conversation on its newest message when the layout shifts
+// under it — chiefly the on-screen keyboard opening and closing as the
+// compose box gains and loses focus. Two separate things moved it:
+//  1. The keyboard resizes the conversation pane. A scroll container keeps
+//     its offset from the TOP, so a resize slides the newest messages out of
+//     view, and only renderMessages() ever scrolled back to the bottom.
+//     Fix: while the user is at the bottom ("pinned"), re-pin after every
+//     size change. Someone scrolled up reading history is left alone.
+//  2. Mobile browsers (iOS Safari especially) scroll the whole DOCUMENT to
+//     keep a focused input above the keyboard and don't always scroll it
+//     back when the keyboard closes, leaving the app shifted up. The shell
+//     is exactly one viewport tall and never scrolls the document itself,
+//     so any document scroll after the compose box loses focus is undone.
+(function keepConversationAtNewest() {
+  const list = $('message-list');
+  const input = $('msg-content');
+  if (!list) return;
+  let pinned = true;
+  const isAtBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.addEventListener('scroll', () => { pinned = isAtBottom(); }, { passive: true });
+  const repin = () => { if (pinned) list.scrollTop = list.scrollHeight; };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(repin).observe(list);
+  window.visualViewport?.addEventListener('resize', repin);
+  const undoDocumentScroll = () => {
+    if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0) window.scrollTo(0, 0);
+    repin();
+  };
+  // Run again once the keyboard's close animation (~250-300 ms) has settled.
+  input?.addEventListener('blur', () => {
+    setTimeout(undoDocumentScroll, 50);
+    setTimeout(undoDocumentScroll, 400);
+  });
+})();
 $('reply-cancel')?.addEventListener('click', clearReplyState);
 // Attachments: file/image picker → send over a Link as a Resource.
 $('btn-attach')?.addEventListener('click', () => $('attach-input')?.click());
