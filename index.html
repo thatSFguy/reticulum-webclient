@@ -72,19 +72,19 @@
         <span id="conn-text">Disconnected</span>
       </span>
       <div class="quick-connect">
-        <button class="quick-connect-btn js-connect-btn" data-transport="ble">
+        <button class="quick-connect-btn js-connect-btn adv-conn" data-transport="ble">
           <svg viewBox="0 0 16 16"><path d="M5 3l6 5-3 2.5L5 13V3z M5 8l6 5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/></svg>
           <span>Connect via Bluetooth</span>
         </button>
-        <button class="quick-connect-btn js-connect-btn" data-transport="serial">
+        <button class="quick-connect-btn js-connect-btn adv-conn" data-transport="serial">
           <svg viewBox="0 0 16 16"><rect x="5" y="1.5" width="6" height="6" rx="0.5" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M8 7.5v5M6 11h4v3H6z" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/></svg>
           <span>Connect via USB</span>
         </button>
         <button class="quick-connect-btn js-tcp-connect" data-transport="ws">
           <svg viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" rx="1" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5 8h6M8 6v4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-          <span>Connect via TCP</span>
+          <span class="js-ws-label">Connect via TCP</span>
         </button>
-        <button class="quick-connect-btn js-connect-btn" data-transport="aln" title="Tunnel Reticulum over an agnostic-LoRa-Net mesh node via Bluetooth">
+        <button class="quick-connect-btn js-connect-btn adv-conn" data-transport="aln" title="Tunnel Reticulum over an agnostic-LoRa-Net mesh node via Bluetooth">
           <svg viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.6" stroke="currentColor" stroke-width="1.3" fill="none"/><circle cx="13" cy="4" r="1.6" stroke="currentColor" stroke-width="1.3" fill="none"/><circle cx="13" cy="12" r="1.6" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M4.4 7.3l7-2.5M4.4 8.7l7 2.5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>
           <span>Connect via ALN mesh</span>
         </button>
@@ -141,10 +141,10 @@
         </div>
         <div class="mobile-connect-hero js-mobile-connect">
           <p class="mobile-connect-label">Not connected yet</p>
-          <button class="btn-primary btn-block js-connect-btn" data-transport="ble">Connect via Bluetooth</button>
-          <button class="btn-secondary btn-block js-connect-btn" data-transport="serial">Connect via USB (Serial)</button>
-          <button class="btn-secondary btn-block js-tcp-connect" data-transport="ws">Connect via TCP (rnsd)</button>
-          <button class="btn-secondary btn-block js-connect-btn" data-transport="aln">Connect via ALN mesh</button>
+          <button class="btn-primary btn-block js-connect-btn adv-conn" data-transport="ble">Connect via Bluetooth</button>
+          <button class="btn-secondary btn-block js-connect-btn adv-conn" data-transport="serial">Connect via USB (Serial)</button>
+          <button class="btn-secondary btn-block js-tcp-connect js-ws-label" data-transport="ws">Connect via TCP (rnsd)</button>
+          <button class="btn-secondary btn-block js-connect-btn adv-conn" data-transport="aln">Connect via ALN mesh</button>
         </div>
         <div class="contact-filter">
           <input id="contact-search" class="contact-search" type="search" placeholder="Search contacts…" autocomplete="off" />
@@ -272,10 +272,15 @@
       <!-- Connect -->
       <div class="settings-card">
         <h3 class="settings-card-title">Connect</h3>
-        <p class="settings-card-hint">
+        <p class="settings-card-hint adv-conn">
           Reach a Reticulum network via an RNode modem (Bluetooth or USB) or by
           tunnelling WebSocket → TCP into a running <code>rnsd</code> daemon. See the README for the
           Python bridge used by the WebSocket option.
+        </p>
+        <p class="settings-card-hint bridge-only">
+          This node runs its own Reticulum bridge, and the app connects to it
+          automatically. <em>Advanced connections</em> adds Bluetooth and USB
+          radios, the ALN mesh, and custom bridges.
         </p>
         <div class="status-line">
           <span class="status-dot js-conn-dot"></span>
@@ -284,13 +289,18 @@
           <span class="js-radio-status status-muted" id="radio-status"></span>
         </div>
         <div class="row">
-          <button id="btn-connect-ble" class="btn-primary js-connect-btn" data-transport="ble">Connect (BLE)</button>
-          <button id="btn-connect-serial" class="btn-secondary js-connect-btn" data-transport="serial">Connect (Serial)</button>
+          <button id="btn-connect-ble" class="btn-primary js-connect-btn adv-conn" data-transport="ble">Connect (BLE)</button>
+          <button id="btn-connect-serial" class="btn-secondary js-connect-btn adv-conn" data-transport="serial">Connect (Serial)</button>
           <button id="btn-connect-ws" class="btn-secondary js-connect-btn" data-transport="ws">Connect (WebSocket)</button>
-          <button id="btn-connect-aln" class="btn-secondary js-connect-btn" data-transport="aln">Connect (ALN mesh)</button>
+          <button id="btn-connect-aln" class="btn-secondary js-connect-btn adv-conn" data-transport="aln">Connect (ALN mesh)</button>
           <button id="btn-disconnect" class="btn-secondary hidden">Disconnect</button>
         </div>
-        <div class="row" id="ws-url-row">
+        <div class="row bridge-only">
+          <label class="adv-conn-toggle" title="Bluetooth, USB and ALN radios, and a custom bridge URL or Reticulum daemon">
+            <input type="checkbox" id="adv-conn-toggle"> Advanced connections
+          </label>
+        </div>
+        <div class="row adv-conn" id="ws-url-row">
           <div class="field wide">
             <label>WebSocket bridge URL</label>
             <input id="ws-url" type="text" value="ws://localhost:7878" placeholder="ws://localhost:7878">
@@ -359,7 +369,7 @@
       </div>
 
       <!-- Radio -->
-      <div class="settings-card" id="config-panel">
+      <div class="settings-card adv-conn" id="config-panel">
         <h3 class="settings-card-title">Radio Configuration</h3>
         <p class="settings-card-hint">
           Only meaningful when connected via BLE or Serial to an RNode. Change the parameters
@@ -435,7 +445,7 @@
       </div>
 
       <!-- ALN mesh -->
-      <div class="settings-card">
+      <div class="settings-card adv-conn">
         <h3 class="settings-card-title">ALN mesh bearer</h3>
         <p class="settings-card-desc">
           For the "Connect via ALN mesh" option: tunnel Reticulum over an

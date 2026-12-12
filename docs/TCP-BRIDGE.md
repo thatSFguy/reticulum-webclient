@@ -116,6 +116,32 @@ If you load the web client from `https://thatsfguy.github.io/reticulum-webclient
 
 Option 1 is fine for one-machine testing. Option 3 is the right answer for anything you want to keep running.
 
+## Hosting the app with its own bridge (dedicated-bridge mode)
+
+A node that serves the web client **and** runs its own WebSocket bridge can tell the page so, and its users then get one Connect button instead of a choice of four bearers. Add a meta tag to the `<head>` of the `index.html` you serve:
+
+```html
+<!-- bridge at ws(s)://<this host>/ws — wss:// when the page is https:// -->
+<meta name="rlw-bridge" content="same-origin">
+
+<!-- or a path on this host, or an explicit URL -->
+<meta name="rlw-bridge" content="/rns/ws">
+<meta name="rlw-bridge" content="wss://node.example/ws">
+
+<!-- optional: only for a bridge that takes the daemon per connection
+     (tools/ws_bridge.go does); a bridge pinned to the node's gateway needs none -->
+<meta name="rlw-bridge-rnsd" content="localhost:4242">
+```
+
+With the tag present:
+
+- The page **connects to that bridge on load**. It remembers the user's intent as usual: if they last chose Disconnect, it stays disconnected until they click Connect.
+- There is a single **Connect** control in the sidebar, the mobile start screen and Settings. It always means this node's bridge.
+- Bluetooth, USB serial, the ALN mesh, the manual bridge URL / daemon fields, and the Radio and ALN settings cards move behind an **Advanced connections** checkbox in Settings → Connect. It is off by default and remembered per browser. With it on, the Settings WebSocket button uses whatever is in the URL / daemon fields, so a custom bridge still works.
+- If the node's bridge is down, the client just retries with backoff. It doesn't offer to download a local bridge.
+
+Without the tag (GitHub Pages, or any plain copy) nothing changes. The tag replaces the `pi-defaults.js`-style scripts that some setups injected to pre-fill `rlw.wsUrl` / `rlw.wsRnsd`. The URL comes from the page's own HTML, so it is exactly as trusted as the page itself.
+
 ## Security
 
 **The browser owns your Reticulum identity.** Your Ed25519 and X25519 private keys live in IndexedDB in the browser where you are running the web client. The bridge and the `rnsd` never see them. If you expose the WebSocket bridge to the open internet without TLS, an attacker between you and the bridge can observe every encrypted Reticulum packet you send and receive, but cannot impersonate you or read your LXMF messages (both ends of the ECDH are protected inside the Reticulum protocol). That said, running plaintext WebSocket to a bridge is still a bad idea for general use; use `wss://` for anything beyond localhost.

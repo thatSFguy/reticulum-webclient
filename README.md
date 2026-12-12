@@ -50,6 +50,8 @@ Works everywhere — including Safari, Firefox, and iOS — by joining the netwo
 
 Full walkthrough — running your own `rnsd`, TLS/`wss://`, the mixed-content caveat, and troubleshooting — in **[docs/TCP-BRIDGE.md](docs/TCP-BRIDGE.md)**.
 
+**Hosting the app on a node with its own bridge?** One `<meta name="rlw-bridge">` tag in the page you serve makes the client connect to that bridge automatically, with a single Connect button and the radio options tucked behind *Advanced connections*. See [dedicated-bridge mode](docs/TCP-BRIDGE.md#hosting-the-app-with-its-own-bridge-dedicated-bridge-mode).
+
 After you choose WebSocket Connect, the client remembers that intent: it reconnects after network loss, when returning to the foreground, and after refreshing the page. Choosing **Disconnect** disables this behavior, including across refreshes. It stays connected in a background tab or minimized window, so messages keep arriving; it only pauses when the browser actually suspends the page, or while the device is offline. On iOS it pauses whenever the page is hidden (iOS drops background connections anyway) and reconnects when you return. Retries back off while the server is unavailable. This does not keep iOS running while locked, and cannot make the browser retain HTTP Basic credentials; if you host the app and bridge behind a password, **[tools/web_sessions](tools/web_sessions/README.md)** is an optional nginx setup that keeps you signed in with a secure cookie.
 
 ### First steps once connected
