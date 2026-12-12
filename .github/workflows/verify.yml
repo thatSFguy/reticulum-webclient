@@ -10,6 +10,17 @@ on:
   workflow_dispatch:
 
 jobs:
+  version-badge:
+    name: Version badge matches package.json
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check index.html version badges
+        # Self-hosted copies serve index.html straight from the repo, so the
+        # committed badge must match package.json (not just the Pages build).
+        # Fix with: python3 tools/sync_version.py
+        run: python3 tools/sync_version.py --check
+
   web-session-auth:
     name: Optional web-session authentication tests
     runs-on: ubuntu-latest

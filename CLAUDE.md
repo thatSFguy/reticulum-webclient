@@ -18,7 +18,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 **Every commit that ships user-facing changes (JS, HTML, CSS, or any file copied into `_site/` by the deploy workflow) must bump the patch version in `package.json`.** Bug fixes = patch bump (0.3.1 → 0.3.2). New features = minor bump (0.3.2 → 0.4.0). Breaking changes = major bump (0.4.x → 1.0.0). Docs-only, CI-only, tooling-only, and test-only commits do NOT require a bump.
 
-CI (`.github/workflows/deploy.yml`) syncs the version badge in `index.html` from `package.json` on every deploy, so only `package.json` needs editing — don't hand-edit the `v?.?.?` tokens in HTML.
+After bumping `package.json`, run `python3 tools/sync_version.py` and commit the updated `index.html` with it (don't hand-edit the `v?.?.?` badge tokens). Self-hosted copies serve `index.html` straight from the repo, so the committed badge must be right, not just the one the Pages deploy stamps. CI (`verify.yml`) fails a PR whose badge is out of sync.
 
 ## Project Overview
 
