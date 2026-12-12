@@ -1565,8 +1565,17 @@ textarea:focus {
 #log .rx   { color: var(--log-hex); }
 #log .hex  { color: var(--log-hex); }
 
+/* Dedicated-bridge deployments (<meta name="rlw-bridge">): radio bearers and
+   manual bridge fields hide behind the "Advanced connections" toggle. */
+body:not(.bridge-mode) .bridge-only { display: none !important; }
+body.bridge-mode:not(.show-advanced-conn) .adv-conn { display: none !important; }
+.adv-conn-toggle, .log-traffic-toggle {
+  display: inline-flex; align-items: center; gap: 6px; margin-bottom: 0;
+  font-size: 13px; text-transform: none; letter-spacing: normal;
+  color: var(--text-muted); cursor: pointer;
+}
+
 .log-controls { padding-bottom: 0 !important; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.log-traffic-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
 
 /* About card */
 

@@ -5598,6 +5598,9 @@ const wsReconnect = new ReconnectController({
 
 // Preserve explicit connection intent across visibility changes and refreshes.
 async function connect(transportType) {
+  // Dedicated-bridge mode: unless the user opened Advanced connections to
+  // use a custom URL, WebSocket always means this node's own bridge.
+  if (transportType === 'ws' && bridgeConfig && !advancedConnectionsOn()) applyBridgeFields();
   if (transportType === 'ws') return wsReconnect.start();
   wsReconnect.stop();
   return connectTransport(transportType);
@@ -5631,7 +5634,7 @@ async function connectTransport(transportType) {
       const t = buildWsTarget();
       if (t.error) { log('err', t.error); return; }
       const { baseUrl, rnsdTarget, url } = t;
-      if (!rnsdTarget) {
+      if (!rnsdTarget && !bridgeConfig) {
         log('err', 'No Reticulum daemon target set. The bundled (Go) bridge needs a host:port — enter it in the TCP dialog or Settings (e.g. localhost:4242).');
       }
 
@@ -5699,9 +5702,12 @@ async function connectTransport(transportType) {
     log('err', 'Connect: ' + e.message);
     // A failed connection to a local bridge almost always means the
     // bridge isn't running — offer the one-click download + auto-retry.
+    // Not for a dedicated-bridge node's own bridge: that one is the node's
+    // job to run, and the reconnect status already says we're retrying.
     if (transportType === 'ws') {
       const t = buildWsTarget();
-      if (t.baseUrl && isLocalWs(t.baseUrl)) showBridgeModal(t.baseUrl, t.url);
+      const nodeBridge = bridgeConfig && t.baseUrl === bridgeConfig.url;
+      if (t.baseUrl && isLocalWs(t.baseUrl) && !nodeBridge) showBridgeModal(t.baseUrl, t.url);
     }
     return false;
   } finally {
@@ -6022,7 +6028,10 @@ $('my-card-copy')?.addEventListener('click', async () => {
 });
 
 // TCP connect dialog (opened from the main-screen "Connect via TCP" buttons).
-document.querySelectorAll('.js-tcp-connect').forEach(b => b.addEventListener('click', openTcpModal));
+// In dedicated-bridge mode the same buttons connect straight to the node's bridge.
+document.querySelectorAll('.js-tcp-connect').forEach(b => b.addEventListener('click', () => {
+  if (bridgeConfig) connect('ws'); else openTcpModal();
+}));
 $('tcp-cancel')?.addEventListener('click', hideTcpModal);
 $('tcp-connect')?.addEventListener('click', tcpConnect);
 ['tcp-url', 'tcp-rnsd'].forEach(id => $(id)?.addEventListener('keydown', (e) => {
@@ -6163,6 +6172,73 @@ function populateHubDatalist() {
     .catch(() => { /* offline / 404 / bad JSON — keep the baked-in fallback */ });
 })();
 
+// ---- Dedicated-bridge deployment (issue #23) ----------------------------
+//
+// A node that serves this page AND runs its own WebSocket bridge declares
+// it in the page it serves:
+//
+//   <meta name="rlw-bridge" content="same-origin">          ws(s)://<this host>/ws
+//   <meta name="rlw-bridge" content="/rns/ws">              path on this host
+//   <meta name="rlw-bridge" content="wss://node.example/ws"> explicit URL
+//   <meta name="rlw-bridge-rnsd" content="localhost:4242">  optional ?host=&port=
+//
+// (rlw-bridge-rnsd is only needed for a bridge that takes the daemon target
+// per connection, like tools/ws_bridge.go; a bridge pinned to the node's own
+// gateway needs none.) The page then connects to that bridge on load and
+// shows a single Connect control; the radio bearers and the manual URL /
+// daemon fields sit behind an "Advanced connections" toggle. Without the
+// meta tag (e.g. GitHub Pages) nothing changes. The meta comes from the
+// page's own origin, so it is as trusted as the page itself.
+function readBridgeConfig() {
+  const raw = (document.querySelector('meta[name="rlw-bridge"]')?.content || '').trim();
+  if (!raw) return null;
+  let url;
+  try {
+    url = raw === 'same-origin' ? new URL('/ws', location.href)
+        : raw.startsWith('/') ? new URL(raw, location.href)
+        : new URL(raw);
+  } catch (_) { return null; }
+  if (url.protocol === 'https:') url.protocol = 'wss:';
+  else if (url.protocol === 'http:') url.protocol = 'ws:';
+  if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return null;
+  const rnsd = (document.querySelector('meta[name="rlw-bridge-rnsd"]')?.content || '').trim();
+  return { url: url.href, rnsd };
+}
+const bridgeConfig = readBridgeConfig();
+const ADV_CONN_KEY = 'rlw.advancedConnections';
+
+function advancedConnectionsOn() {
+  return document.body.classList.contains('show-advanced-conn');
+}
+
+// Point the canonical ws-url / ws-rnsd fields (what connectTransport reads)
+// at the node's bridge.
+function applyBridgeFields() {
+  if ($('ws-url')) $('ws-url').value = bridgeConfig.url;
+  if ($('ws-rnsd')) $('ws-rnsd').value = bridgeConfig.rnsd;
+}
+
+function setAdvancedConnections(on) {
+  document.body.classList.toggle('show-advanced-conn', on);
+  if ($('adv-conn-toggle')) $('adv-conn-toggle').checked = on;
+  // With the radios hidden the Settings WebSocket button is THE connect button.
+  // (Left alone when disabled: it then carries the "not supported" label.)
+  if ($('btn-connect-ws') && !$('btn-connect-ws').disabled) {
+    $('btn-connect-ws').textContent = on ? 'Connect (WebSocket)' : 'Connect';
+  }
+  try { localStorage.setItem(ADV_CONN_KEY, on ? '1' : '0'); } catch (_) { /* private mode */ }
+}
+
+// Connect on load unless the user's last choice was Disconnect. Intent is
+// remembered exactly as in the default deployment (rlw.wsKeepConnected);
+// the difference is that a first visit, with no remembered intent, connects.
+function bridgeAutoConnect() {
+  let intent = null;
+  try { intent = localStorage.getItem('rlw.wsKeepConnected'); } catch (_) { /* private mode */ }
+  if (intent === '0') return;
+  return connect('ws');
+}
+
 // Restore the WS bridge URL and the rnsd target from the previous session.
 // Plain text fields, no validation here — connect() validates. On a fresh
 // install (no saved target) seed one public hub at random so a new user can
@@ -6179,6 +6255,17 @@ try {
     try { localStorage.setItem('rlw.wsRnsd', savedRnsd); } catch (_) { /* private mode */ }
   }
   if ($('ws-rnsd')) $('ws-rnsd').value = savedRnsd;
+}
+
+if (bridgeConfig) {
+  document.body.classList.add('bridge-mode');
+  document.querySelectorAll('.js-ws-label').forEach(el => { el.textContent = 'Connect'; });
+  let adv = false;
+  try { adv = localStorage.getItem(ADV_CONN_KEY) === '1'; } catch (_) { /* private mode */ }
+  setAdvancedConnections(adv);
+  // Advanced mode keeps whatever custom URL the user last connected with.
+  if (!adv) applyBridgeFields();
+  $('adv-conn-toggle')?.addEventListener('change', (e) => setAdvancedConnections(e.target.checked));
 }
 
 // Restore the per-transport announce intervals into the Settings inputs and
@@ -6234,4 +6321,4 @@ try {
 
 // ---- Init ------------------------------------------------------------
 updateAvatars();
-initIdentity().then(() => wsReconnect.restore()).catch(e => log('err', 'Identity init: ' + e.message));
+initIdentity().then(() => (bridgeConfig ? bridgeAutoConnect() : wsReconnect.restore())).catch(e => log('err', 'Identity init: ' + e.message));
