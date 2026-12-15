@@ -22,6 +22,7 @@ import { CTX_REQUEST, CTX_RESPONSE, NN_DEFAULT_PATH, buildRequest, parseResponse
 import { PN_NAME, PN_GET_PATH, pnErrorName, pnResponseIsError, parsePnAppData, normalizeIdList, normalizeMessageBundle } from './propagation.js';
 import { ResourceReceiver, ResourceSender, parseAdvertisement, CTX_RESOURCE, CTX_RESOURCE_ADV, CTX_RESOURCE_REQ, CTX_RESOURCE_HMU, CTX_RESOURCE_PRF, CTX_RESOURCE_ICL, CTX_RESOURCE_RCL } from './resource.js';
 import { renderMicron } from './micron.js';
+import { chooseImageTier, compressToTier, MAX_SINGLE_RESOURCE } from './image-quality.js';
 import { qrcode } from '../lib/qrcode.js';
 
 // The library's default stringToBytes truncates char codes to one byte;
@@ -3677,20 +3678,22 @@ function sanitizeFilename(name) {
   return (String(name || '').replace(/[\\/]/g, '_').replace(/\.\./g, '_').replace(/[\x00-\x1f]/g, '').trim().slice(0, 120)) || 'file';
 }
 
-// Downscale + re-encode an image to keep LoRa transfers small. Longest side
-// capped at maxDim, JPEG at the given quality. Returns { bytes, ext, dataUrl }.
-async function resizeImage(file, maxDim = 512, quality = 0.5) {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
-  const w = Math.max(1, Math.round(bmp.width * scale));
-  const h = Math.max(1, Math.round(bmp.height * scale));
+// Re-encode a decoded image as JPEG for the chosen size tier (image-quality.js).
+// Drawing onto a canvas keeps no EXIF (no GPS tag leaks), and
+// createImageBitmap has already applied the EXIF orientation. Returns
+// { bytes, ext, dataUrl }, or null if even the smallest rung is too big.
+async function encodeImageForTier(bmp, tier) {
   const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
-  bmp.close?.();
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  return { bytes, ext: 'jpg', dataUrl: await blobToDataUrl(blob) };
+  const encode = (w, h, quality) => {
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    return new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality / 100));
+  };
+  const result = await compressToTier(bmp.width, bmp.height, tier, encode);
+  if (!result) return null;
+  log('info', `  Image ${bmp.width}×${bmp.height} → ${result.width}×${result.height} q${result.quality}, ${(result.blob.size / 1024).toFixed(1)} KB (${tier.label})`);
+  const bytes = new Uint8Array(await result.blob.arrayBuffer());
+  return { bytes, ext: 'jpg', dataUrl: await blobToDataUrl(result.blob) };
 }
 
 // ---- LXMF stamps & tickets (SPEC §5.7) --------------------------------
@@ -3774,6 +3777,10 @@ async function sendLxmfOverLink(contact, content, title, fields, rowId = null) {
   }
   const destBytes = contact.destHash instanceof Uint8Array ? contact.destHash : new Uint8Array(contact.destHash);
   const container = concatBytes([destBytes, packed]);  // link form keeps the dest hash
+  // We send single-segment Resources only (§10.2 MAX_EFFICIENT_SIZE).
+  if (container.length > MAX_SINGLE_RESOURCE) {
+    throw new Error(`message is ${(container.length / (1024 * 1024)).toFixed(2)} MB; at most 1 MB can be sent`);
+  }
   const encrypted = await link.encrypt(container);
   // One link packet if it fits the NEGOTIATED link MTU (HEADER_1 19 bytes +
   // token) — the same bound upstream's link MDU gives — else a Resource.
@@ -3824,31 +3831,34 @@ async function sendLxmfOverLink(contact, content, title, fields, rowId = null) {
   return true;
 }
 
-// Attach + send a file (image or generic file) to the active conversation.
 // Read a picked file into an LXMF field + a renderable descriptor (does not
-// send). Images are downscaled for LoRa; an image that can't be decoded
-// (e.g. iPhone HEIC) falls back to a generic file attachment.
+// send). For an image the sender picks a size tier first (same tiers as the
+// mobile app). An image the browser can't decode (e.g. iPhone HEIC) falls
+// back to a generic file attachment. Returns null if the user cancelled.
 async function prepareAttachment(file) {
   const fields = new Map();
-  let descriptor;
-  let asImage = false;
   if (file.type.startsWith('image/')) {
-    try {
-      const { bytes, ext, dataUrl } = await resizeImage(file);
-      fields.set(0x06, [ext, bytes]);                    // FIELD_IMAGE = [ext, bytes]
-      descriptor = { kind: 'image', name: file.name, mime: 'image/jpeg', size: bytes.length, dataUrl };
-      asImage = true;
-    } catch (imgErr) {
-      log('info', `  Image decode failed (${imgErr.message}); attaching as a raw file`);
+    let bmp = null;
+    try { bmp = await createImageBitmap(file); }
+    catch (imgErr) { log('info', `  Image decode failed (${imgErr.message}); attaching as a raw file`); }
+    if (bmp) {
+      try {
+        const tier = await chooseImageTier({ name: file.name });
+        if (!tier) return null;
+        const img = await encodeImageForTier(bmp, tier);
+        if (!img) throw new Error(`image too large even at ${tier.label}`);
+        fields.set(0x06, [img.ext, img.bytes]);           // FIELD_IMAGE = [ext, bytes]
+        return { fields, descriptor: { kind: 'image', name: file.name, mime: 'image/jpeg', size: img.bytes.length, dataUrl: img.dataUrl } };
+      } finally { bmp.close?.(); }
     }
   }
-  if (!asImage) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const name = sanitizeFilename(file.name);
-    fields.set(0x05, [[name, bytes]]);                   // FIELD_FILE_ATTACHMENTS = [[name, bytes]]
-    descriptor = { kind: 'file', name, mime: file.type || 'application/octet-stream', size: bytes.length, dataUrl: await blobToDataUrl(file) };
+  if (file.size > MAX_SINGLE_RESOURCE - 16 * 1024) {
+    throw new Error(`${(file.size / (1024 * 1024)).toFixed(1)} MB is too large; files up to about 1 MB can be sent`);
   }
-  return { fields, descriptor };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const name = sanitizeFilename(file.name);
+  fields.set(0x05, [[name, bytes]]);                     // FIELD_FILE_ATTACHMENTS = [[name, bytes]]
+  return { fields, descriptor: { kind: 'file', name, mime: file.type || 'application/octet-stream', size: bytes.length, dataUrl: await blobToDataUrl(file) } };
 }
 
 // Stage a picked file in the composer so the user can add a caption before
@@ -3856,14 +3866,20 @@ async function prepareAttachment(file) {
 async function stageAttachment(file) {
   const fail = (msg) => { log('err', msg); try { alert(msg); } catch (_) { /* no-op */ } };
   if (!activeContactHash) { fail('Open a conversation first, then attach.'); return; }
+  const chatHash = activeContactHash;
   const contact = contacts.get(activeContactHash);
   if (!contact || !contact.identity) {
     fail('Can’t attach: this contact’s public key isn’t known yet. Wait for their announce, or add them from a contact card.');
     return;
   }
+  let prepared;
   try {
-    stagedAttachment = await prepareAttachment(file);
-  } catch (e) { fail(`Could not read attachment: ${e.message}`); return; }
+    prepared = await prepareAttachment(file);
+  } catch (e) { fail(`Could not attach: ${e.message}`); return; }
+  if (!prepared) return;                // size prompt cancelled
+  // The conversation may have changed while the size prompt was open.
+  if (activeContactHash !== chatHash) return;
+  stagedAttachment = prepared;
   renderStagedAttachment();
   $('msg-content')?.focus();
 }

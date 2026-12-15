@@ -65,7 +65,7 @@
       <div class="logo">
         <span class="logo-mark"></span>
         <span class="logo-name">Reticulum</span>
-        <span class="logo-version">v0.43.2<!-- BUILD_SHA --></span>
+        <span class="logo-version">v0.44.0<!-- BUILD_SHA --></span>
       </div>
       <span class="conn-pill">
         <span class="status-dot" id="conn-dot"></span>
@@ -611,7 +611,7 @@
         <h3 class="settings-card-title">About</h3>
         <div class="about-row">
           <span class="about-label">Version</span>
-          <span class="version">v0.43.2<!-- BUILD_SHA --></span>
+          <span class="version">v0.44.0<!-- BUILD_SHA --></span>
         </div>
         <div class="about-row">
           <span class="about-label">Source</span>
@@ -705,6 +705,22 @@
     <div class="modal-actions"><span class="modal-hint">Scan the QR with another Reticulum app, or copy &amp; share the text.</span>
       <button id="my-card-copy" class="btn-secondary">Copy</button></div>
   </div>
+</div>
+
+<!-- Size prompt for an attached picture (tiers as in the mobile app). -->
+<div id="image-quality-modal" class="modal-overlay hidden">
+  <section class="modal image-quality-dialog" role="dialog" aria-modal="true" aria-labelledby="image-quality-title" aria-describedby="image-quality-hint">
+    <h2 id="image-quality-title" class="modal-title">Image quality</h2>
+    <p id="image-quality-name" class="modal-text image-quality-name"></p>
+    <p id="image-quality-hint" class="modal-text">Larger sizes look better but take far longer over a LoRa link — Micro is the radio-friendly choice.</p>
+    <div id="image-quality-options" class="image-quality-options"></div>
+    <div class="modal-actions">
+      <span></span>
+      <div class="modal-buttons">
+        <button id="image-quality-cancel" type="button" class="btn-secondary">Cancel</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <!-- Location stays out of the draft until explicitly reviewed and added. -->
