@@ -16,7 +16,7 @@ Nothing to install for the app itself — it's a static page. Your identity, con
 
 | NomadNet browser | Settings |
 |---|---|
-| ![NomadNet page browsing with bookmarks and the node directory](docs/screenshots/browser.png) | ![Radio configuration, announce intervals, and the ALN mesh bearer](docs/screenshots/settings.png) |
+| ![NomadNet page browsing with bookmarks and the node directory](docs/screenshots/browser.png) | ![Radio configuration and announce intervals](docs/screenshots/settings.png) |
 
 The Go WebSocket bridge (`tools/ws_bridge.go`) bridging a browser to a public `rnsd` transport node:
 
@@ -28,7 +28,7 @@ The Go WebSocket bridge (`tools/ws_bridge.go`) bridging a browser to a public `r
 - **Signature checks you can see** — a message whose signature doesn't match the sender's key is flagged *⚠ signature invalid*; one from a sender whose key hasn't been heard yet is tagged *unverified*.
 - **Offline messages** — fetches mail that a propagation node held for you while you were away, on connect and every 15 minutes. By default it uses the nearest propagation node heard recently; you can pin a different one in Settings.
 - **Location sharing** — send your current position once, after reviewing it (never background tracking).
-- **Three ways onto the network:** an RNode LoRa modem over Bluetooth or USB (no internet, no server), any `rnsd` daemon over a small WebSocket bridge (works in every browser, including iOS), or an agnostic-LoRa-Net BLE mesh node.
+- **Two ways onto the network:** an RNode LoRa modem over Bluetooth or USB (no internet, no server), or any `rnsd` daemon over a small WebSocket bridge (works in every browser, including iOS). Agnostic-LoRa-Net nodes are reached through the standard RNode connection.
 - **NomadNet browser** — pages, links, forms, tables, and file downloads, with bookmarks and history.
 - **Nodes view** — everything announcing on the mesh (repeaters, telemetry beacons, propagation nodes, discoverable interfaces, other clients), with a map for nodes that broadcast a position.
 - **Contact sharing** — QR code, contact-card text, or a bare destination hash (the app fetches the peer's key from the network automatically).

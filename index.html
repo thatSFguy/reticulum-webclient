@@ -65,7 +65,7 @@
       <div class="logo">
         <span class="logo-mark"></span>
         <span class="logo-name">Reticulum</span>
-        <span class="logo-version">v0.42.1<!-- BUILD_SHA --></span>
+        <span class="logo-version">v0.43.0<!-- BUILD_SHA --></span>
       </div>
       <span class="conn-pill">
         <span class="status-dot" id="conn-dot"></span>
@@ -83,10 +83,6 @@
         <button class="quick-connect-btn js-tcp-connect" data-transport="ws">
           <svg viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" rx="1" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5 8h6M8 6v4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
           <span class="js-ws-label">Connect via TCP</span>
-        </button>
-        <button class="quick-connect-btn js-connect-btn adv-conn" data-transport="aln" title="Tunnel Reticulum over an agnostic-LoRa-Net mesh node via Bluetooth">
-          <svg viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.6" stroke="currentColor" stroke-width="1.3" fill="none"/><circle cx="13" cy="4" r="1.6" stroke="currentColor" stroke-width="1.3" fill="none"/><circle cx="13" cy="12" r="1.6" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M4.4 7.3l7-2.5M4.4 8.7l7 2.5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>
-          <span>Connect via ALN mesh</span>
         </button>
       </div>
     </div>
@@ -144,7 +140,6 @@
           <button class="btn-primary btn-block js-connect-btn adv-conn" data-transport="ble">Connect via Bluetooth</button>
           <button class="btn-secondary btn-block js-connect-btn adv-conn" data-transport="serial">Connect via USB (Serial)</button>
           <button class="btn-secondary btn-block js-tcp-connect js-ws-label" data-transport="ws">Connect via TCP (rnsd)</button>
-          <button class="btn-secondary btn-block js-connect-btn adv-conn" data-transport="aln">Connect via ALN mesh</button>
         </div>
         <div class="contact-filter">
           <input id="contact-search" class="contact-search" type="search" placeholder="Search contacts…" autocomplete="off" />
@@ -280,7 +275,7 @@
         <p class="settings-card-hint bridge-only">
           This node runs its own Reticulum bridge, and the app connects to it
           automatically. <em>Advanced connections</em> adds Bluetooth and USB
-          radios, the ALN mesh, and custom bridges.
+          radios and custom bridges.
         </p>
         <div class="status-line">
           <span class="status-dot js-conn-dot"></span>
@@ -292,11 +287,10 @@
           <button id="btn-connect-ble" class="btn-primary js-connect-btn adv-conn" data-transport="ble">Connect (BLE)</button>
           <button id="btn-connect-serial" class="btn-secondary js-connect-btn adv-conn" data-transport="serial">Connect (Serial)</button>
           <button id="btn-connect-ws" class="btn-secondary js-connect-btn" data-transport="ws">Connect (WebSocket)</button>
-          <button id="btn-connect-aln" class="btn-secondary js-connect-btn adv-conn" data-transport="aln">Connect (ALN mesh)</button>
           <button id="btn-disconnect" class="btn-secondary hidden">Disconnect</button>
         </div>
         <div class="row bridge-only">
-          <label class="adv-conn-toggle" title="Bluetooth, USB and ALN radios, and a custom bridge URL or Reticulum daemon">
+          <label class="adv-conn-toggle" title="Bluetooth and USB radios, and a custom bridge URL or Reticulum daemon">
             <input type="checkbox" id="adv-conn-toggle"> Advanced connections
           </label>
         </div>
@@ -440,28 +434,6 @@
           <div class="field narrow">
             <label>TCP (rnsd), min</label>
             <input id="cfg-announce-tcp" type="number" min="1" max="720" value="60">
-          </div>
-        </div>
-      </div>
-
-      <!-- ALN mesh -->
-      <div class="settings-card adv-conn">
-        <h3 class="settings-card-title">ALN mesh bearer</h3>
-        <p class="settings-card-desc">
-          For the "Connect via ALN mesh" option: tunnel Reticulum over an
-          agnostic-LoRa-Net node via Bluetooth. The client registers your
-          address with the mesh's directory and routes by destination
-          automatically — leave the peer node id blank for normal use. Set the
-          32-hex id of a node only to pin a static fallback gateway (e.g. an
-          RNS bridge). The node's BLE link is PIN-paired — pair it once in your
-          OS first.
-        </p>
-        <div class="row">
-          <div class="field wide">
-            <label>Fallback gateway node id (hex, optional)</label>
-            <input id="cfg-aln-peer" type="text" inputmode="latin" autocomplete="off"
-                   spellcheck="false" placeholder="blank = directory addressing"
-                   pattern="[0-9A-Fa-f]{32}">
           </div>
         </div>
       </div>
@@ -639,7 +611,7 @@
         <h3 class="settings-card-title">About</h3>
         <div class="about-row">
           <span class="about-label">Version</span>
-          <span class="version">v0.42.1<!-- BUILD_SHA --></span>
+          <span class="version">v0.43.0<!-- BUILD_SHA --></span>
         </div>
         <div class="about-row">
           <span class="about-label">Source</span>

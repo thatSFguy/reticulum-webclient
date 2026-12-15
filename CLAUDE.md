@@ -22,11 +22,12 @@ After bumping `package.json`, run `python3 tools/sync_version.py` and commit the
 
 ## Project Overview
 
-Browser-based Reticulum messaging client — a static JavaScript web app that exchanges encrypted LXMF messages (including attachments) with Sideband/NomadNet/MeshChat users, and browses NomadNet pages (micron markup). Several bearers:
+Browser-based Reticulum messaging client — a static JavaScript web app that exchanges encrypted LXMF messages (including attachments) with Sideband/NomadNet/MeshChat users, and browses NomadNet pages (micron markup). Two bearers:
 
 - **RNode LoRa modem** over Web Bluetooth or Web Serial (KISS framing)
 - **rnsd daemon** over a WebSocket bridge (`tools/ws_bridge.go` / `.py`) to TCP transport nodes
-- **Agnostic-LoRa-Net (ALN) mesh** over BLE (port of the mobile app's Kotlin stack)
+
+Agnostic-LoRa-Net (ALN) nodes are reached through the standard RNode connection; the old dedicated ALN BLE bearer was removed in v0.43.0.
 
 No build step, no server, no framework — plain ES modules hosted on GitHub Pages. All protocol logic (identity, crypto, announces, Links, Resources) runs in the browser; the radio/daemon on the far side only sees encrypted packets.
 
@@ -50,9 +51,6 @@ reticulum-webclient/
     serial-transport.js     — Web Serial byte stream
     websocket-transport.js  — WS bridge byte stream (to rnsd TCP)
     rnsd-interface.js       — rnsd-over-WS interface wiring
-    aln-interface.js/-router.js/-tunnel.js, nus-demux.js
-                            — Agnostic-LoRa-Net BLE mesh (ports of the
-                              mobile app's Kotlin, kept byte-for-byte)
     kiss.js, hdlc.js        — Frame encode/decode
     rnode.js                — RNode command layer (detect, config, CMD_DATA)
     dfu.js                  — Web-Serial DFU flasher

@@ -97,13 +97,12 @@ jobs:
       - name: Install JS dependencies
         run: npm install
 
-      - name: Run JS unit tests (identity backup, ALN tunnel, reply threading, propagation)
+      - name: Run JS unit tests (identity backup, reply threading, propagation)
         run: |
           node tests/identity-backup.mjs
           node tests/location-share.mjs
           node tests/reconnect.mjs
           node tests/websocket-transport.mjs
-          node tests/aln.mjs
           node tests/reply.mjs
           node tests/propagation.mjs
           node tests/resource.mjs
