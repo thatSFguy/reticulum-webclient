@@ -103,6 +103,7 @@ jobs:
           node tests/location-share.mjs
           node tests/reconnect.mjs
           node tests/websocket-transport.mjs
+          node tests/ble-transport.mjs
           node tests/reply.mjs
           node tests/propagation.mjs
           node tests/resource.mjs

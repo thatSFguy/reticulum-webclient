@@ -10,8 +10,28 @@ const NUS_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX_UUID      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // write (phone → device)
 const NUS_RX_UUID      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // notify (device → phone)
 
+// Right after a node restarts, and at random otherwise, the link often drops
+// within a second of opening and holds on a later try. So opening it is tried
+// this many times, with a growing pause, before the user is told it failed.
+const CONNECT_ATTEMPTS = 4;
+const RETRY_DELAY_MS = 500;
+
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// A dropped link is worth another try. A refused or cancelled pairing is not:
+// it would only bring the PIN prompt back.
+function isLinkDrop(e) {
+  return e?.name === 'NetworkError' && !/authenticat|pair/i.test(e.message || '');
+}
+
 export class BleTransport {
-  constructor() {
+  constructor({ retryDelayMs = RETRY_DELAY_MS } = {}) {
+    this._retryDelayMs = retryDelayMs;
+    this._run = 0;       // bumped by connect() and disconnect(); a stale connect stops
+    this._onNotify = (event) => {
+      const value = new Uint8Array(event.target.value.buffer);
+      if (this._onReceive) this._onReceive(value);
+    };
     this.device = null;
     this.server = null;
     this.service = null;
@@ -46,36 +66,59 @@ export class BleTransport {
     if (!this.device) throw new Error('No device selected');
     this._log(`Selected: ${this.device.name || 'unnamed'} (${this.device.id})`);
 
-    // Listen for disconnect
-    this.device.addEventListener('gattserverdisconnected', () => {
-      this._log('BLE disconnected');
-      this._cleanup();
-      if (this._onDisconnect) this._onDisconnect();
-    });
-
-    // Connect GATT
-    this._log('Connecting GATT...');
-    this.server = await this.device.gatt.connect();
-
-    // Discover NUS service
-    this._log('Discovering NUS service...');
-    this.service = await this.server.getPrimaryService(NUS_SERVICE_UUID);
-
-    // Get characteristics
-    this.txChar = await this.service.getCharacteristic(NUS_TX_UUID);
-    this.rxChar = await this.service.getCharacteristic(NUS_RX_UUID);
-
-    // Subscribe to notifications (device → phone)
-    this.rxChar.addEventListener('characteristicvaluechanged', (event) => {
-      const value = new Uint8Array(event.target.value.buffer);
-      if (this._onReceive) this._onReceive(value);
-    });
-    await this.rxChar.startNotifications();
-
+    const run = ++this._run;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this._open(this.device, run);
+        break;
+      } catch (e) {
+        // Release the link: while it is open the node does not advertise, so
+        // nothing could connect to it.
+        this._release(this.device);
+        if (run !== this._run) throw new Error('Connect cancelled');
+        if (attempt >= CONNECT_ATTEMPTS || !isLinkDrop(e)) throw e;
+        this._log(`BLE link dropped while connecting, trying again (${attempt + 1} of ${CONNECT_ATTEMPTS})...`);
+        await wait(this._retryDelayMs * attempt);
+        if (run !== this._run) throw new Error('Connect cancelled');
+      }
+    }
     this._log(`Connected to ${this.device.name || 'RNode'}`);
   }
 
+  // One attempt: GATT link, NUS service, both characteristics, notifications.
+  async _open(device, run) {
+    this._log('Connecting GATT...');
+    const server = await device.gatt.connect();
+
+    this._log('Discovering NUS service...');
+    const service = await server.getPrimaryService(NUS_SERVICE_UUID);
+    const txChar = await service.getCharacteristic(NUS_TX_UUID);
+    const rxChar = await service.getCharacteristic(NUS_RX_UUID);
+
+    // Subscribe to notifications (device → phone)
+    rxChar.addEventListener('characteristicvaluechanged', this._onNotify);
+    await rxChar.startNotifications();
+    if (run !== this._run) throw new Error('Connect cancelled');
+    if (!server.connected) throw new DOMException('The link dropped after connecting.', 'NetworkError');
+
+    Object.assign(this, { server, service, txChar, rxChar });
+
+    // Only from here on is a drop "unexpected"; before, the attempt itself fails.
+    // The browser hands out the same device object every time, so the listener
+    // goes away with its connection.
+    device.addEventListener('gattserverdisconnected', () => {
+      this._log('BLE disconnected');
+      this._cleanup();
+      if (this._onDisconnect) this._onDisconnect();
+    }, { once: true });
+  }
+
+  _release(device) {
+    try { device.gatt.disconnect(); } catch (_) { /* already gone */ }
+  }
+
   async disconnect() {
+    this._run++;
     if (this.device && this.device.gatt.connected) {
       this.device.gatt.disconnect();
     }
