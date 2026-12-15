@@ -120,8 +120,8 @@ Everything from the original phased plan shipped long ago, plus a lot the plan d
   ticket stamps when a peer gave us a ticket (fields[0x0C]); stamped-message message_id taken from the wire prefix (§5.6.1)
 - Opportunistic LXMF send/receive with delivery proofs and retries
 - **Ratchets** — encrypt to the peer's announced ratchet key; rotate our own
-- **Links** — handshake, session crypto, LXMF-over-Link; link MTU negotiated per bearer
-  (228 on LoRa-class, 500 otherwise); keepalive pings + stale watchdog (§6.7);
+- **Links** — handshake, session crypto, LXMF-over-Link; link MTU 500 on every bearer (never
+  less: peers and upstream cannot send Resources over a smaller one); keepalive pings + stale watchdog (§6.7);
   verified link delivery proofs (§6.5)
 - **Resources** — send and receive over Links (attachments, NomadNet pages, oversized
   REQUESTs); part size follows the link MTU (§10.2); ADV retransmit, re-advertisement

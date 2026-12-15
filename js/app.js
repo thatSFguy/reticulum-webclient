@@ -292,15 +292,13 @@ const ANNOUNCE_INTERVAL_MIN = 1;    // minutes — floor (keeps us above the 60s
 const ANNOUNCE_INTERVAL_MAX = 720;  // minutes — ceiling (12 h; covers the manual's ~6 h guidance)
 
 // Which announce-interval class a transport id falls into.
-// Link MTU we ask for / accept (SPEC §6.6). Both ends size Resource parts
-// from the negotiated link MTU (§10.2), so this is how a slow bearer gets
-// small parts: 228 → 192-byte parts, whose 211-byte link packets fit the
-// ALN mesh's 214-byte single-frame cutoff (no SAR per part — v0.33.3).
-// Upstream responders honour a smaller requested MTU (they take the min).
-const LORA_LINK_MTU = 228;
-function linkMtuForTransport() {
-  return announceClass(activeTransport) === 'lora' ? LORA_LINK_MTU : BASE_MTU;
-}
+// Link MTU we ask for / accept (SPEC §6.6): the Reticulum base MTU on every
+// bearer. Never go below it. 228 was used on LoRa (v0.38.0 to v0.43.1) to keep
+// parts inside one mesh frame, but peers do not expect it: the mobile app cuts
+// Resources into fixed 464-byte parts, which we then rejected, so no image
+// arrived; and RNS cannot even send a Resource advertisement over such a link.
+// Mesh nodes split larger packets themselves.
+const LINK_MTU = BASE_MTU;
 
 function announceClass(transport) {
   return transport === 'ws' ? 'tcp' : 'lora';
@@ -1825,7 +1823,7 @@ async function handleLinkRequest(pkt) {
     log('info', `  LR header type=${pkt.headerType === HEADER_1 ? 'H1' : 'H2'} flags=0x${pkt.flags.toString(16).padStart(2,'0')} hops=${pkt.hops} ctx=0x${pkt.context.toString(16).padStart(2,'0')}`);
     log('info', `  LR data(${pkt.payload.length})=${toHex(pkt.payload)}`);
 
-    const { link, proofData } = await Link.validateRequest(pkt, myIdentity, linkMtuForTransport());
+    const { link, proofData } = await Link.validateRequest(pkt, myIdentity, LINK_MTU);
     const linkIdHex = toHex(link.linkId);
 
     // If we've already accepted this exact request, just resend the
@@ -2192,7 +2190,7 @@ async function openLinkToContact(contact, timeoutMs = null) {
   let link, requestData;
   if (lrStampGaveUp.get(destHex) !== lrCost) {
     log('info', `  Stamping link request (cost ${lrCost})…`);
-    const r = await Link.createInitiatorStamped(contact.identity.sigPubKey, contact.destHash, lrCost, { mtu: linkMtuForTransport() });
+    const r = await Link.createInitiatorStamped(contact.identity.sigPubKey, contact.destHash, lrCost, { mtu: LINK_MTU });
     ({ link, requestData } = r);
     if (r.stamped) {
       log('info', `  Link request stamped: value ${r.value} in ${(r.ms / 1000).toFixed(1)}s`);
@@ -2202,7 +2200,7 @@ async function openLinkToContact(contact, timeoutMs = null) {
     }
     if (!radioOn) throw new Error('Radio not on');
   } else {
-    ({ link, requestData } = Link.createInitiator(contact.identity.sigPubKey, contact.destHash, null, linkMtuForTransport()));
+    ({ link, requestData } = Link.createInitiator(contact.identity.sigPubKey, contact.destHash, null, LINK_MTU));
   }
 
   // SPEC §2.3 originator HEADER_1 → HEADER_2 conversion, identical to the
@@ -3789,11 +3787,11 @@ async function sendLxmfOverLink(contact, content, title, fields, rowId = null) {
     await new Promise((resolve, reject) => {
       const sender = new ResourceSender(link, container, {
         send: makeResourceSend(link),
-        // Slow-mesh shaping: part size follows the link MTU (small on LoRa,
-        // see linkMtuForTransport); pacing to ~channel rate stops a window
-        // burst from overrunning the node's shallow tx queues (that burst
-        // was the image-send hang). Timeouts scale with the bearer.
-        pacingMs:     announceClass(activeTransport) === 'lora' ? 1200 : 0,
+        // Slow-mesh shaping: pacing to ~channel rate (a 500-byte part takes
+        // about 2.5 s on the mesh) stops a window burst from overrunning the
+        // node's shallow tx queues (that burst was the image-send hang).
+        // Timeouts scale with the bearer.
+        pacingMs:     announceClass(activeTransport) === 'lora' ? 2500 : 0,
         advTimeoutMs: announceClass(activeTransport) === 'lora' ? 45000 : 15000,
         timeoutMs:    announceClass(activeTransport) === 'lora' ? 240000 : 60000,
         onProgress: (sent, total, bytes, totalBytes) => {
