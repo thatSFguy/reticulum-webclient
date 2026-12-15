@@ -101,6 +101,7 @@ jobs:
         run: |
           node tests/identity-backup.mjs
           node tests/location-share.mjs
+          node tests/image-quality.mjs
           node tests/reconnect.mjs
           node tests/websocket-transport.mjs
           node tests/ble-transport.mjs

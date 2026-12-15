@@ -2119,6 +2119,16 @@ body.bridge-mode:not(.show-advanced-conn) .adv-conn { display: none !important; 
   color: var(--text-2); align-self: flex-end;
 }
 .attach-btn:hover { color: var(--text); }
+.image-quality-name { margin-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.image-quality-options { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.image-quality-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.image-quality-option:hover, .image-quality-option:focus-visible { background: var(--surface-hover); }
+.image-quality-label { font-size: 15px; }
+.image-quality-budget { font-size: 12px; color: var(--text-2); }
 .location-btn {
   flex: 0 0 40px; min-height: 44px;
   display: flex; align-items: center; justify-content: center;
