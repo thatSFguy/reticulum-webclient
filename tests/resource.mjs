@@ -5,6 +5,7 @@
 // that can drop chosen packets, using a real Link session key, plus Link
 // unit checks. Run with `node tests/resource.mjs` (non-zero exit on failure).
 
+import { readFileSync } from "node:fs";
 import { ed25519, x25519 } from "@noble/curves/ed25519";
 import { Link, keepaliveSeconds, resourceSdu, encodeSignalling, BASE_MTU } from "../js/link.js";
 import {
@@ -179,6 +180,18 @@ async function main() {
     const res2 = await l2.validateProof({ payload: proof2 });
     ok(res2.ok && l2.mtu === 228, `99-byte proof with mtu 228: ok=${res2.ok} mtu=${l2.mtu}`);
     ok(l2.rtt >= 0 && l2.rtt < 60, `RTT from monotonic clock looks wrong: ${l2.rtt}`);
+  }
+
+  // ---- the app must not negotiate less than the base MTU ----
+  // The mobile app cuts Resources into 464-byte parts whatever the link MTU is, and RNS
+  // cannot advertise a Resource over a smaller link. With 228 no image ever arrived.
+  {
+    const r = await transfer({ mtu: 228, size: 4000, mutateAdv: (a) => ({ ...a, n: Math.ceil(a.t / 464) }) });
+    ok(!r.match, "464-byte parts are expected to fail at mtu 228 (the reason for this rule)");
+    const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+    ok(/^const LINK_MTU = BASE_MTU;$/m.test(app), "app.js must use the base MTU for links");
+    const uses = [...app.matchAll(/(?:validateRequest|createInitiator(?:Stamped)?)\((.*)\);/g)].map((m) => m[1]);
+    ok(uses.length >= 3 && uses.every((u) => /LINK_MTU/.test(u)), `a link is made with another MTU: ${uses.join(" | ")}`);
   }
 
   // ---- responder clamps a requested MTU to its own bearer ----
