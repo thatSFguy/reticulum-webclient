@@ -5,7 +5,6 @@
 import { encode as msgpackEncode, decode as msgpackDecodeFirst } from '@msgpack/msgpack';
 import { RNode } from './rnode.js';
 import { RnsdInterface } from './rnsd-interface.js';
-import { AlnInterface } from './aln-interface.js';
 import { toHex } from './kiss.js';
 import { Identity, computeDestinationHash, computeNameHash, truncatedHash, sha256 } from './identity.js';
 import { exportIdentityBackup, validateIdentityImport } from './identity-backup.js';
@@ -5616,17 +5615,7 @@ async function connectTransport(transportType) {
     // Pick the right interface based on transport type.
     //   'ble' / 'serial' → RNode-over-KISS (owns a radio)
     //   'ws'             → rnsd-over-HDLC (no radio, direct to a Reticulum daemon)
-    //   'aln'            → agnostic-LoRa-Net tunnel over BLE (mesh carries RNS)
-    if (transportType === 'aln') {
-      // Tunnel raw RNS packets over an ALN mesh node via Web Bluetooth. The
-      // router registers our LXMF destination hash with the mesh's distributed
-      // directory and routes each packet to the node serving its destination;
-      // the optional peer node id (Settings) is just a static fallback gateway.
-      if (!myDestHash) { log('err', 'ALN: identity not ready yet — try again in a moment'); return; }
-      let peer = '';
-      try { peer = (localStorage.getItem('rlw.alnPeer') || '').trim(); } catch (_) {}
-      rnode = new AlnInterface(toHex(myDestHash), peer);
-    } else if (transportType === 'ws') {
+    if (transportType === 'ws') {
       // The Go bridge takes the rnsd target per-connection via query params
       // (?host=X&port=Y) and REJECTS a WS with no target (HTTP 400). The
       // Python bridge ignores the query and uses its own flags, so the same
@@ -5686,12 +5675,10 @@ async function connectTransport(transportType) {
       log('ok', `RNode FW ${fw?.major}.${fw?.minor}, Bat ${battery}%`);
       await startRadio();
     } else {
-      // No-radio paths (WebSocket→rnsd, ALN mesh tunnel): no radio config,
+      // No-radio path (WebSocket→rnsd): no radio config,
       // no detect, no battery. Go straight to the "ready for messaging" state
       // that startRadio would have reached for the RNode path.
-      log('ok', transportType === 'aln'
-        ? `Connected to Reticulum network via ALN mesh`
-        : `Connected to Reticulum network via WebSocket`);
+      log('ok', 'Connected to Reticulum network via WebSocket');
       // A new interface needs a fresh route even after a short phone lock.
       if (transportType === 'ws') lastAnnounceAt = 0;
       markInterfaceReady();
@@ -6330,27 +6317,6 @@ if (bridgeConfig) {
       }
     });
   }
-})();
-
-// Restore + persist the optional ALN peer node id (blank = broadcast). Read by
-// connect('aln') at connect time, so an edit applies on the next ALN connect.
-(function initAlnPeerUI() {
-  const el = $('cfg-aln-peer');
-  if (!el) return;
-  try {
-    const saved = localStorage.getItem('rlw.alnPeer');
-    if (saved) el.value = saved;
-  } catch (_) { /* private mode — keep blank */ }
-  el.addEventListener('change', () => {
-    const v = el.value.trim().replace(/^0x/i, '').replace(/\s+/g, '');
-    if (v !== '' && !/^[0-9a-fA-F]{32}$/.test(v)) {
-      log('err', 'ALN peer id must be 32 hex chars (a v2 node id), or blank for broadcast');
-      return;
-    }
-    el.value = v;
-    try { localStorage.setItem('rlw.alnPeer', v); } catch (_) { /* private mode */ }
-    log('info', v ? `ALN fallback gateway set to ${v.toUpperCase()}` : 'ALN fallback cleared — using directory addressing');
-  });
 })();
 
 // ---- Init ------------------------------------------------------------

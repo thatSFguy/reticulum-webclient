@@ -45,8 +45,6 @@ reticulum-webclient/
     rnode.js               RNode command layer (detect, configure, send/recv over KISS)
     rnsd-interface.js      Reticulum-direct interface over HDLC+WebSocket
                            (exposes the same shape as rnode.js so app.js doesn't branch)
-    aln-interface.js       Agnostic-LoRa-Net BLE mesh bearer (with aln-router.js,
-                           aln-tunnel.js, nus-demux.js — ports of the mobile app's Kotlin)
     reticulum.js           Reticulum packet header encode/decode + constants
     identity.js            Ed25519 + X25519 keypair, identity hash, destination hash, ratchet
     crypto.js              ECDH + HKDF + Token (AES-256-CBC + HMAC-SHA256)

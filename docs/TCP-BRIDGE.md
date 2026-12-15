@@ -137,7 +137,7 @@ With the tag present:
 
 - The page **connects to that bridge on load**. It remembers the user's intent as usual: if they last chose Disconnect, it stays disconnected until they click Connect.
 - There is a single **Connect** control in the sidebar, the mobile start screen and Settings. It always means this node's bridge.
-- Bluetooth, USB serial, the ALN mesh, the manual bridge URL / daemon fields, and the Radio and ALN settings cards move behind an **Advanced connections** checkbox in Settings → Connect. It is off by default and remembered per browser. With it on, the Settings WebSocket button uses whatever is in the URL / daemon fields, so a custom bridge still works.
+- Bluetooth, USB serial, the manual bridge URL / daemon fields, and the Radio settings card move behind an **Advanced connections** checkbox in Settings → Connect. It is off by default and remembered per browser. With it on, the Settings WebSocket button uses whatever is in the URL / daemon fields, so a custom bridge still works.
 - If the node's bridge is down, the client just retries with backoff. It doesn't offer to download a local bridge.
 
 Without the tag (GitHub Pages, or any plain copy) nothing changes. The tag replaces the `pi-defaults.js`-style scripts that some setups injected to pre-fill `rlw.wsUrl` / `rlw.wsRnsd`. The URL comes from the page's own HTML, so it is exactly as trusted as the page itself.
