@@ -45,9 +45,9 @@ test('reconnecting to the same device does not pile up disconnect reports', asyn
   for (let i = 1; i <= 3; i++) { await t.connect(); device.lose(); assert.equal(seen.lost, i); }
 });
 
-test('it gives up after four attempts with the real error, and releases the link', async () => {
+test('it gives up after four drops, says the pairing is likely stale, and releases the link', async () => {
   const { device, t } = setup(Array(9).fill('service'));
-  await assert.rejects(t.connect(), /Cannot retrieve services/);
+  await assert.rejects(t.connect(), (e) => e.stalePairing === true && /pairing is stale/.test(e.message) && /Cannot retrieve services/.test(e.cause.message));
   assert.equal(device.opened, 4); assert.equal(device.gatt.connected, false); assert.equal(t.connected, false);
 });
 

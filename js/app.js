@@ -5701,6 +5701,8 @@ async function connectTransport(transportType) {
   } catch (e) {
     if (generation !== transportGeneration) return false;
     log('err', 'Connect: ' + e.message);
+    // A stale Bluetooth pairing needs the user to act; the log may be hidden.
+    if (e.stalePairing) { try { alert(e.message); } catch (_) { /* no-op */ } }
     // A failed connection to a local bridge almost always means the
     // bridge isn't running — offer the one-click download + auto-retry.
     // Not for a dedicated-bridge node's own bridge: that one is the node's

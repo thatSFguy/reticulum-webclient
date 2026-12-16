@@ -16,6 +16,14 @@ const NUS_RX_UUID      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // notify (devi
 const CONNECT_ATTEMPTS = 4;
 const RETRY_DELAY_MS = 500;
 
+// Every attempt opened and then dropped: that is not a flaky link but a pairing
+// the node no longer accepts (its keys and this computer's differ), which no
+// retry cures. Say what to do instead of passing on the GATT error.
+export const STALE_PAIRING_MESSAGE =
+  'The node closed the Bluetooth link on every attempt. This usually means the pairing is stale. ' +
+  'Remove the node in this device\'s Bluetooth settings, clear the node\'s pairings ' +
+  '(`ble unbond` on an ALN node, or restart it), then connect again and enter the PIN.';
+
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // A dropped link is worth another try. A refused or cancelled pairing is not:
@@ -76,7 +84,12 @@ export class BleTransport {
         // nothing could connect to it.
         this._release(this.device);
         if (run !== this._run) throw new Error('Connect cancelled');
-        if (attempt >= CONNECT_ATTEMPTS || !isLinkDrop(e)) throw e;
+        if (!isLinkDrop(e)) throw e;
+        if (attempt >= CONNECT_ATTEMPTS) {
+          const err = new Error(STALE_PAIRING_MESSAGE, { cause: e });
+          err.stalePairing = true;
+          throw err;
+        }
         this._log(`BLE link dropped while connecting, trying again (${attempt + 1} of ${CONNECT_ATTEMPTS})...`);
         await wait(this._retryDelayMs * attempt);
         if (run !== this._run) throw new Error('Connect cancelled');
