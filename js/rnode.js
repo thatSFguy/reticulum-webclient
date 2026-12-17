@@ -12,8 +12,19 @@ import {
   CMD_DATA, CMD_FREQUENCY, CMD_BANDWIDTH, CMD_TXPOWER, CMD_SF, CMD_CR,
   CMD_RADIO_STATE, CMD_DETECT, CMD_STAT_RSSI, CMD_STAT_SNR, CMD_STAT_BAT,
   CMD_BLINK, CMD_BOARD, CMD_PLATFORM, CMD_MCU, CMD_FW_VERSION,
-  CMD_RESET, CMD_ERROR, DETECT_REQ, DETECT_RESP,
+  CMD_RESET, CMD_ERROR, CMD_MESH_HOPS, DETECT_REQ, DETECT_RESP,
 } from './kiss.js';
+
+// How far a message came, for the bubble and the log. `hops` is the Reticulum hop
+// count (0 = no Reticulum router in between). `meshHops` is the LoRa hops inside an
+// ALN mesh, which Reticulum sees as a single link; null or undefined when not known.
+export function hopsLabel(hops, meshHops) {
+  const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const parts = [];
+  if (hops > 0) parts.push(count(hops, 'hop'));
+  if (meshHops > 0) parts.push(count(meshHops, 'mesh hop'));
+  return parts.join(' · ') || 'direct';
+}
 
 export class RNode {
   constructor(transportType = 'ble') {
@@ -29,6 +40,7 @@ export class RNode {
     this._onSnr = null;
     this._lastRssi = 0;
     this._lastSnr = 0;
+    this._lastMeshHops = null;
     this._onLog = null;
 
     // KISS parser wired to BLE receive
@@ -54,10 +66,18 @@ export class RNode {
       return;
     }
 
+    if (cmd === CMD_MESH_HOPS) {
+      this._lastMeshHops = payload[0] > 0 ? payload[0] : null;
+      return;
+    }
+
     // Received radio packet
     if (cmd === CMD_DATA) {
+      // Belongs to this packet only: a node that doesn't know sends no hops frame.
+      const meshHops = this._lastMeshHops;
+      this._lastMeshHops = null;
       if (this._onPacket) {
-        this._onPacket(payload, this._lastRssi, this._lastSnr);
+        this._onPacket(payload, this._lastRssi, this._lastSnr, meshHops);
       }
       return;
     }

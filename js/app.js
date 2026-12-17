@@ -3,7 +3,7 @@
 'use strict';
 
 import { encode as msgpackEncode, decode as msgpackDecodeFirst } from '@msgpack/msgpack';
-import { RNode } from './rnode.js';
+import { RNode, hopsLabel } from './rnode.js';
 import { RnsdInterface } from './rnsd-interface.js';
 import { toHex } from './kiss.js';
 import { Identity, computeDestinationHash, computeNameHash, truncatedHash, sha256 } from './identity.js';
@@ -502,7 +502,7 @@ async function initIdentity() {
 
 // ---- Packet handling -------------------------------------------------
 
-async function onPacket(data, rssi, snr) {
+async function onPacket(data, rssi, snr, meshHops = null) {
   const pkt = parsePacket(data);
   if (!pkt) {
     log('rx', `RX ${data.length}B RSSI=${rssi} SNR=${snr} (invalid header)`);
@@ -517,9 +517,9 @@ async function onPacket(data, rssi, snr) {
   const isTraffic =
     (pkt.packetType === PACKET_ANNOUNCE && !pendingPathRequests.has(toHex(pkt.destHash))) ||
     (pathRequestDest && arraysEqual(pkt.destHash, pathRequestDest));
-  (isTraffic ? logTraffic : log)('rx', `RX ${data.length}B RSSI=${rssi} SNR=${snr} hops=${pkt.hops}${hdrLabel} ${PACKET_TYPE_NAMES[pkt.packetType]} dest=${hashHex}...`);
+  (isTraffic ? logTraffic : log)('rx', `RX ${data.length}B RSSI=${rssi} SNR=${snr} hops=${pkt.hops}${meshHops ? ` mesh=${meshHops}` : ''}${hdrLabel} ${PACKET_TYPE_NAMES[pkt.packetType]} dest=${hashHex}...`);
 
-  const rxInfo = { rssi, snr, hops: pkt.hops, headerType: pkt.headerType };
+  const rxInfo = { rssi, snr, hops: pkt.hops, meshHops, headerType: pkt.headerType };
 
   if (pkt.packetType === PACKET_ANNOUNCE) {
     await handleAnnounce(pkt, rssi);
@@ -1619,7 +1619,7 @@ function playMessageBeep() {
 
 // Common post-decrypt handling shared between opportunistic (handleData)
 // and link-delivered (handleLinkData) inbound LXMF messages.
-// rxInfo = { rssi, snr, hops, headerType }
+// rxInfo = { rssi, snr, hops, meshHops, headerType }
 async function dispatchIncomingMessage(msg, rxInfo) {
   const sourceHashHex = toHex(msg.sourceHash);
   let senderName = sourceHashHex.substring(0, 8);
@@ -1732,7 +1732,7 @@ async function dispatchIncomingMessage(msg, rxInfo) {
   }
 
   const via = rxInfo.propagated ? 'propagation sync'
-    : rxInfo.hops === 0 ? 'direct' : `${rxInfo.hops} hop${rxInfo.hops > 1 ? 's' : ''}`;
+    : hopsLabel(rxInfo.hops, rxInfo.meshHops);
   log('ok', `  Message from "${senderName}" (${via}, RSSI=${rxInfo.rssi}, SNR=${rxInfo.snr}): ${msg.content}`);
 
   // Reply threading (FIELD_REPLY_TO 0x30 + optional quote 0x31, SPEC
@@ -1764,6 +1764,7 @@ async function dispatchIncomingMessage(msg, rxInfo) {
     rssi: rxInfo.rssi,
     snr: rxInfo.snr,
     hops: rxInfo.hops,
+    meshHops: rxInfo.meshHops || undefined,
     headerType: rxInfo.headerType,
     // Retrieved from a propagation node (not heard on air) — rendered
     // as "synced" in the bubble meta instead of a hops label.
@@ -5082,9 +5083,7 @@ function renderIncomingRxMeta(msg) {
   if (msg.direction !== 'incoming') return '';
   const parts = [];
   if (msg.propagated) parts.push('synced');
-  if (typeof msg.hops === 'number') {
-    parts.push(msg.hops === 0 ? 'direct' : `${msg.hops} hop${msg.hops > 1 ? 's' : ''}`);
-  }
+  if (typeof msg.hops === 'number') parts.push(hopsLabel(msg.hops, msg.meshHops));
   if (typeof msg.rssi === 'number') parts.push(`${msg.rssi} dBm`);
   if (typeof msg.snr === 'number') parts.push(`SNR ${msg.snr}`);
   if (msg.dupeCount > 1) parts.push(`×${msg.dupeCount}`);

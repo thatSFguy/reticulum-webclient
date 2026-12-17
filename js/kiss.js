@@ -31,6 +31,9 @@ export const CMD_MCU         = 0x49;
 export const CMD_FW_VERSION  = 0x50;
 export const CMD_RESET       = 0x55;
 export const CMD_ERROR       = 0x90;
+// Not part of the RNode protocol: an ALN node sends it ahead of a packet with the
+// number of LoRa hops the packet took inside the mesh (1 = heard from its origin).
+export const CMD_MESH_HOPS   = 0xE1;
 
 export const DETECT_REQ  = 0x73;
 export const DETECT_RESP = 0x46;
