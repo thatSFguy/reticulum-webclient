@@ -10,6 +10,8 @@ import { parseDiscoveryAppData } from "../js/announce.js";
 import { parsePnAppData } from "../js/propagation.js";
 import { parseLinkTarget } from "../js/nomadnet.js";
 import { renderMicron } from "../js/micron.js";
+import { RNode, hopsLabel } from "../js/rnode.js";
+import { buildFrame } from "../js/kiss.js";
 import { lookupDestination } from "../js/known-destinations.js";
 
 let pass = 0, fail = 0;
@@ -25,6 +27,22 @@ function intMap(entries) {
     parts.push(...msgpackEncode(v));
   }
   return new Uint8Array(parts);
+}
+
+// ---- mesh hop count from an ALN node (KISS command 0xE1, sent ahead of a packet) ----
+{
+  const node = new RNode("ble");
+  const got = [];
+  node._onPacket = (data, rssi, snr, meshHops) => got.push([data.length, rssi, snr, meshHops]);
+  const feed = (...frames) => { for (const [cmd, ...d] of frames) node._parser.feed(buildFrame(cmd, new Uint8Array(d))); };
+  feed([0x23, 94], [0x24, 47], [0xE1, 3], [0x00, 1, 2, 3]);
+  feed([0x23, 94], [0x24, 47], [0x00, 1, 2, 3]);          // stock RNode: no hops frame
+  feed([0xE1, 0], [0x00, 1]);
+  ok(JSON.stringify(got) === JSON.stringify([[3, -63, 11.75, 3], [3, -63, 11.75, null], [1, -63, 11.75, null]]),
+    `mesh hops must belong to one packet: ${JSON.stringify(got)}`);
+  ok(hopsLabel(0, undefined) === "direct" && hopsLabel(0, null) === "direct", "direct without mesh hops");
+  ok(hopsLabel(0, 1) === "1 mesh hop" && hopsLabel(0, 3) === "3 mesh hops", "mesh hops label");
+  ok(hopsLabel(1) === "1 hop" && hopsLabel(2, 3) === "2 hops · 3 mesh hops", "Reticulum and mesh hops label");
 }
 
 // ---- §2.2: zero-length data field ----
