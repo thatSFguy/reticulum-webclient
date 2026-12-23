@@ -2330,7 +2330,9 @@ async function handleInitiatorLinkProof(pkt) {
 // Send a pre-packed LXMF container over an already-ACTIVE link.
 // Returns the truncated packet hash suitable for matching a later
 // delivery PROOF so the caller can update the outgoing message row.
-async function sendViaLink(link, packedLxmf) {
+// beforeSend(packetHash) runs before the packet goes out, so a fast PROOF
+// can't arrive before its hash is on record.
+async function sendViaLink(link, packedLxmf, beforeSend = null) {
   const encrypted = await link.encrypt(packedLxmf);
   const dataPacket = buildPacket({
     headerType: HEADER_1,
@@ -2340,16 +2342,22 @@ async function sendViaLink(link, packedLxmf) {
     context:    CTX_NONE,
     payload:    encrypted,
   });
-  await rnode.sendPacket(dataPacket);
-
-  // Compute the full 32-byte packet hash of what we just sent so a
-  // subsequent link-delivery PROOF (which carries the packet hash
-  // in its data, not in its dest slot) can be matched back to this
-  // send. Truncated to 16 bytes because that's what our existing
-  // outbound row stores for opportunistic matching.
+  // The full 32-byte packet hash, so the link-delivery PROOF (which
+  // carries it in its data, not in its dest slot) can be matched back to
+  // this send. Rows store the 16-byte prefix.
   const parsed = parsePacket(dataPacket);
   const fullHash = await computePacketFullHash(parsed);
+  if (beforeSend) await beforeSend(fullHash);
+  await rnode.sendPacket(dataPacket);
   return { packet: dataPacket, packetHash: fullHash };
+}
+
+// Record the outcome of sendLxmfOverLink on its row. A single link packet
+// comes back as false (sent); its PROOF can arrive before we get here on a
+// fast link, so never turn a delivered row back into sent.
+async function markLinkSendDone(id, delivered) {
+  if (!delivered && (await getMessageById(id))?.state === MSG_STATE_DELIVERED) return;
+  await updateMessage(id, { state: delivered ? MSG_STATE_DELIVERED : MSG_STATE_SENT });
 }
 
 // Match a link-delivered delivery PROOF back to an outbound row. The
@@ -2385,6 +2393,7 @@ async function handleLinkDeliveryProof(pkt) {
     }
     return;
   }
+  log('info', `  Link delivery proof ${packetHashPrefixHex.substring(0, 12)}... matches no outbound message`);
 }
 
 // ---- Propagation-node sync (SPEC §5.8.3) -----------------------------
@@ -3273,7 +3282,7 @@ async function sendMessage() {
     log('info', `Sending ${descriptor.kind} "${descriptor.name}"${content ? ' + caption' : ''} to "${sendContact.displayName}"…`);
     try {
       const delivered = await sendLxmfOverLink(sendContact, content, '', fields, id);
-      await updateMessage(id, { state: delivered ? MSG_STATE_DELIVERED : MSG_STATE_SENT });
+      await markLinkSendDone(id, delivered);
     } catch (e) {
       await updateMessage(id, { state: MSG_STATE_FAILED, lastError: e.message });
       log('err', `Attachment send failed: ${e.message}`);
@@ -3425,7 +3434,7 @@ async function sendMessage() {
       log('info', `Message too large for one packet (${packet.length}B) — sending over a Link…`);
       try {
         const delivered = await sendLxmfOverLink(sendContact, content, '', outFields, id);
-        await updateMessage(id, { state: delivered ? MSG_STATE_DELIVERED : MSG_STATE_SENT });
+        await markLinkSendDone(id, delivered);
       } catch (e) {
         await updateMessage(id, { state: MSG_STATE_FAILED, lastError: e.message });
         log('err', `Link send failed: ${e.message}`);
@@ -3786,7 +3795,10 @@ async function sendLxmfOverLink(contact, content, title, fields, rowId = null) {
   // One link packet if it fits the NEGOTIATED link MTU (HEADER_1 19 bytes +
   // token) — the same bound upstream's link MDU gives — else a Resource.
   if (19 + encrypted.length <= (link.mtu || BASE_MTU)) {
-    await sendViaLink(link, container);
+    // The peer proves this packet with a link PROOF carrying its hash
+    // (§6.5); handleLinkDeliveryProof matches on the 16-byte prefix.
+    await sendViaLink(link, container, rowId == null ? null
+      : (packetHash) => updateMessage(rowId, { packetHash: toHex(packetHash.subarray(0, 16)) }));
     return false;
   }
   const startedAt = Date.now();
