@@ -10,7 +10,7 @@ import { parseDiscoveryAppData } from "../js/announce.js";
 import { parsePnAppData } from "../js/propagation.js";
 import { parseLinkTarget } from "../js/nomadnet.js";
 import { renderMicron } from "../js/micron.js";
-import { RNode, hopsLabel } from "../js/rnode.js";
+import { RNode, hopsLabel, parseMeshLink, meshLinkState, meshLinkLabel, meshLinkDetail } from "../js/rnode.js";
 import { buildFrame } from "../js/kiss.js";
 import { lookupDestination } from "../js/known-destinations.js";
 
@@ -43,6 +43,36 @@ function intMap(entries) {
   ok(hopsLabel(0, undefined) === "direct" && hopsLabel(0, null) === "direct", "direct without mesh hops");
   ok(hopsLabel(0, 1) === "1 mesh hop" && hopsLabel(0, 3) === "3 mesh hops", "mesh hops label");
   ok(hopsLabel(1) === "1 hop" && hopsLabel(2, 3) === "2 hops · 3 mesh hops", "Reticulum and mesh hops label");
+}
+
+// ---- what an ALN node can reach (KISS command 0xE2, sent unasked) ----
+{
+  const node = new RNode("ble");
+  const got = [], pkts = [];
+  node._onMeshLink = (l) => got.push(l);
+  node._onPacket = (d) => pkts.push(d.length);
+  const send = (...d) => node._parser.feed(buildFrame(0xE2, new Uint8Array(d)));
+  const a = [0x18, 0x2E, 0xE6, 0x98, 88, 1, 56, 0xF4];      // heard at -101 dBm, SNR -3, hears 1 % of us
+  const b = [0xC0, 0xDB, 0x00, 0x7E, 99, 97, 0, 0];         // both ways, signal not measured
+  send(1, 59, 2, ...a, ...b);
+  ok(got.length === 1 && pkts.length === 0, "a link report is not a packet");
+  const l = got[0];
+  ok(l.noise === -98 && l.nbrs.length === 2, `noise and count: ${JSON.stringify(l)}`);
+  ok(l.nbrs[0].id === "182EE698" && l.nbrs[0].rx === 88 && l.nbrs[0].tx === 1 && l.nbrs[0].rssi === -101 && l.nbrs[0].snr === -3,
+    `first neighbour: ${JSON.stringify(l.nbrs[0])}`);
+  ok(l.nbrs[1].id === "C0DB007E" && l.nbrs[1].rssi === null && l.nbrs[1].snr === null, "escaped id bytes, signal not measured");
+  ok(meshLinkState(l) === "up" && meshLinkLabel(l) === "Mesh: 1 node", "one neighbour both ways");
+  ok(meshLinkDetail(l) === "Mesh: 1 node · noise -98 dBm · 182EE698 we hear 88%, hears us 1% (-101 dBm, SNR -3) · C0DB007E we hear 99%, hears us 97%",
+    `detail: ${meshLinkDetail(l)}`);
+  const oneway = parseMeshLink(new Uint8Array([1, 0, 1, ...a]));
+  ok(oneway.noise === null && meshLinkState(oneway) === "oneway" && meshLinkLabel(oneway) === "Mesh: one-way only", "one-way link");
+  const none = parseMeshLink(new Uint8Array([1, 59, 0]));
+  ok(meshLinkState(none) === "none" && meshLinkLabel(none) === "Mesh: no node in reach", "nothing in reach");
+  ok(meshLinkState(parseMeshLink(new Uint8Array([1, 59, 1, 1, 2, 3, 4, 5, 9, 0, 0]))) === "none", "a neighbour under 10 % both ways is not in reach");
+  ok(parseMeshLink(new Uint8Array([1, 59, 2, ...a])).nbrs.length === 1, "a cut-off report gives what is whole");
+  ok(parseMeshLink(new Uint8Array([2, 59, 0])) === null && parseMeshLink(new Uint8Array([1])) === null, "unknown layout or too short");
+  send(2, 59, 0);
+  ok(got.length === 1, "an unknown layout is dropped");
 }
 
 // ---- §2.2: zero-length data field ----

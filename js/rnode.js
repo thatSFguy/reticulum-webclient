@@ -12,7 +12,7 @@ import {
   CMD_DATA, CMD_FREQUENCY, CMD_BANDWIDTH, CMD_TXPOWER, CMD_SF, CMD_CR,
   CMD_RADIO_STATE, CMD_DETECT, CMD_STAT_RSSI, CMD_STAT_SNR, CMD_STAT_BAT,
   CMD_BLINK, CMD_BOARD, CMD_PLATFORM, CMD_MCU, CMD_FW_VERSION,
-  CMD_RESET, CMD_ERROR, CMD_MESH_HOPS, DETECT_REQ, DETECT_RESP,
+  CMD_RESET, CMD_ERROR, CMD_MESH_HOPS, CMD_MESH_LINK, DETECT_REQ, DETECT_RESP,
 } from './kiss.js';
 
 // How far a message came, for the bubble and the log. `hops` is the Reticulum hop
@@ -24,6 +24,62 @@ export function hopsLabel(hops, meshHops) {
   if (hops > 0) parts.push(count(hops, 'hop'));
   if (meshHops > 0) parts.push(count(meshHops, 'mesh hop'));
   return parts.join(' · ') || 'direct';
+}
+
+// What an ALN node says it can reach (KISS command 0xE2). Payload: [1 = layout version]
+// [noise floor, dBm + 157, 0 = not measured] [n] then n * 8 bytes, best neighbour first:
+// [node id, first 4 bytes] [the node hears it, %] [it hears the node, %]
+// [signal it was heard at, dBm + 157, 0 = not measured] [SNR, dB * 4, signed].
+// Returns { noise, nbrs: [{ id, rx, tx, rssi, snr }] } with null for what was not
+// measured, or null for a payload this version does not read.
+export function parseMeshLink(p) {
+  if (!p || p.length < 3 || p[0] !== 1) return null;
+  const n = Math.min(p[2], Math.floor((p.length - 3) / 8));
+  const nbrs = [];
+  for (let i = 0; i < n; i++) {
+    const o = 3 + 8 * i;
+    const measured = p[o + 6] !== 0;
+    nbrs.push({
+      id: Array.from(p.subarray(o, o + 4), b => b.toString(16).padStart(2, '0')).join('').toUpperCase(),
+      rx: Math.min(p[o + 4], 100),
+      tx: Math.min(p[o + 5], 100),
+      rssi: measured ? p[o + 6] - 157 : null,
+      snr: measured ? (p[o + 7] > 127 ? p[o + 7] - 256 : p[o + 7]) / 4.0 : null,
+    });
+  }
+  return { noise: p[1] ? p[1] - 157 : null, nbrs };
+}
+
+// A link counts in a direction from 10 %: below that a message and its receipt
+// rarely both get through.
+const MESH_LINK_MIN = 10;
+
+// 'up': a neighbour that hears the node and is heard by it. 'oneway': neighbours in
+// reach, none of them both ways. 'none': nothing in reach.
+export function meshLinkState(link) {
+  const n = link.nbrs;
+  if (n.some(b => b.rx >= MESH_LINK_MIN && b.tx >= MESH_LINK_MIN)) return 'up';
+  return n.some(b => b.rx >= MESH_LINK_MIN || b.tx >= MESH_LINK_MIN) ? 'oneway' : 'none';
+}
+
+// The few words for the status line.
+export function meshLinkLabel(link) {
+  const state = meshLinkState(link);
+  if (state === 'none') return 'Mesh: no node in reach';
+  if (state === 'oneway') return 'Mesh: one-way only';
+  const n = link.nbrs.filter(b => b.rx >= MESH_LINK_MIN && b.tx >= MESH_LINK_MIN).length;
+  return `Mesh: ${n} node${n === 1 ? '' : 's'}`;
+}
+
+// The whole report in one line, for the log and the tooltip.
+export function meshLinkDetail(link) {
+  const parts = [meshLinkLabel(link)];
+  if (link.noise !== null) parts.push(`noise ${link.noise} dBm`);
+  for (const b of link.nbrs) {
+    const sig = b.rssi === null ? '' : ` (${b.rssi} dBm, SNR ${b.snr})`;
+    parts.push(`${b.id} we hear ${b.rx}%, hears us ${b.tx}%${sig}`);
+  }
+  return parts.join(' · ');
 }
 
 export class RNode {
@@ -41,6 +97,7 @@ export class RNode {
     this._lastRssi = 0;
     this._lastSnr = 0;
     this._lastMeshHops = null;
+    this._onMeshLink = null;      // callback for a mesh link report (ALN nodes only)
     this._onLog = null;
 
     // KISS parser wired to BLE receive
@@ -68,6 +125,12 @@ export class RNode {
 
     if (cmd === CMD_MESH_HOPS) {
       this._lastMeshHops = payload[0] > 0 ? payload[0] : null;
+      return;
+    }
+
+    if (cmd === CMD_MESH_LINK) {
+      const link = parseMeshLink(payload);
+      if (link && this._onMeshLink) this._onMeshLink(link);
       return;
     }
 
