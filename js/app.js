@@ -3,7 +3,7 @@
 'use strict';
 
 import { encode as msgpackEncode, decode as msgpackDecodeFirst } from '@msgpack/msgpack';
-import { RNode, hopsLabel } from './rnode.js';
+import { RNode, hopsLabel, meshLinkState, meshLinkLabel, meshLinkDetail } from './rnode.js';
 import { RnsdInterface } from './rnsd-interface.js';
 import { toHex } from './kiss.js';
 import { Identity, computeDestinationHash, computeNameHash, truncatedHash, sha256 } from './identity.js';
@@ -562,6 +562,7 @@ async function onPacket(data, rssi, snr, meshHops = null) {
 }
 
 rnode._onPacket = onPacket;
+rnode._onMeshLink = onMeshLink;
 
 // ---- Announce handling -----------------------------------------------
 
@@ -5247,6 +5248,31 @@ function setConnectionState(on, label) {
   document.querySelectorAll('.js-conn-text').forEach(el => el.textContent = label);
 }
 
+// What the node says it can reach over LoRa (ALN nodes report it about once a minute).
+// null clears it: not connected, or a node that sends no such report.
+let meshLinkLast = null;
+function setMeshLink(link) {
+  const state = link ? meshLinkState(link) : null;
+  document.querySelectorAll('.js-mesh-link').forEach(el => {
+    el.classList.toggle('hidden', !link);
+    el.textContent = link ? meshLinkLabel(link) : '';
+    el.title = link ? meshLinkDetail(link) : '';
+    if (state) el.dataset.mesh = state; else delete el.dataset.mesh;
+  });
+  meshLinkLast = state;
+}
+
+function onMeshLink(link) {
+  const state = meshLinkState(link), before = meshLinkLast;
+  setMeshLink(link);
+  // Every report goes to the log, so a drive can be read back afterwards. A change
+  // that matters for sending stands out.
+  const cls = state === 'up' ? (before && before !== 'up' ? 'ok' : 'info') : (before === state ? 'info' : 'err');
+  const note = state === 'none' ? '. Messages will not get out until a node is in reach'
+    : state === 'oneway' ? '. Messages or their receipts will be lost' : '';
+  log(cls, meshLinkDetail(link) + (cls === 'err' ? note : ''));
+}
+
 function setRadioStatus(text, on) {
   const main = $('radio-status');
   if (main) {
@@ -5575,6 +5601,7 @@ function tcpConnect() {
 let transportGeneration = 0;
 
 function resetDisconnectedState() {
+  setMeshLink(null);
   if (announceTimer) { clearInterval(announceTimer); announceTimer = null; }
   if (outboundRetryTimer) { clearInterval(outboundRetryTimer); outboundRetryTimer = null; }
   pnStopTimers();
@@ -5665,6 +5692,7 @@ async function connectTransport(transportType) {
     }
     rnode._onLog = (msg) => log('info', msg);
     rnode._onPacket = onPacket;
+    rnode._onMeshLink = onMeshLink;
     const connectingInterface = rnode;
     rnode._onDisconnect = () => {
       if (rnode !== connectingInterface || generation !== transportGeneration) return;

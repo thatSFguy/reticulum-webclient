@@ -65,7 +65,7 @@
       <div class="logo">
         <span class="logo-mark"></span>
         <span class="logo-name">Reticulum</span>
-        <span class="logo-version">v0.45.1<!-- BUILD_SHA --></span>
+        <span class="logo-version">v0.46.0<!-- BUILD_SHA --></span>
       </div>
       <span class="conn-pill">
         <span class="status-dot" id="conn-dot"></span>
@@ -156,6 +156,7 @@
             <svg viewBox="0 0 16 16"><path d="M10 13L4 8l6-5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <h2 class="chat-title" id="conv-title">Select a contact</h2>
+          <span class="mesh-link js-mesh-link hidden"></span>
         </div>
         <div class="message-list" id="message-list"></div>
         <div id="reply-banner" class="reply-banner hidden">
@@ -200,6 +201,10 @@
           <div class="rp-stat-row">
             <span>Radio</span>
             <span class="js-radio-status rp-val-muted">—</span>
+          </div>
+          <div class="rp-stat-row">
+            <span>Mesh</span>
+            <span class="mesh-link js-mesh-link hidden"></span>
           </div>
         </div>
         <div class="rp-section">
@@ -282,6 +287,7 @@
           <span class="js-conn-text">Disconnected</span>
           <span class="status-line-sep"></span>
           <span class="js-radio-status status-muted" id="radio-status"></span>
+          <span class="mesh-link js-mesh-link hidden"></span>
         </div>
         <div class="row">
           <button id="btn-connect-ble" class="btn-primary js-connect-btn adv-conn" data-transport="ble">Connect (BLE)</button>
@@ -611,7 +617,7 @@
         <h3 class="settings-card-title">About</h3>
         <div class="about-row">
           <span class="about-label">Version</span>
-          <span class="version">v0.45.1<!-- BUILD_SHA --></span>
+          <span class="version">v0.46.0<!-- BUILD_SHA --></span>
         </div>
         <div class="about-row">
           <span class="about-label">Source</span>

@@ -34,6 +34,9 @@ export const CMD_ERROR       = 0x90;
 // Not part of the RNode protocol: an ALN node sends it ahead of a packet with the
 // number of LoRa hops the packet took inside the mesh (1 = heard from its origin).
 export const CMD_MESH_HOPS   = 0xE1;
+// Also ours: what the node can reach. Sent unasked, about once a minute and when the
+// node's connection to the mesh appears or drops. Layout in js/rnode.js (parseMeshLink).
+export const CMD_MESH_LINK   = 0xE2;
 
 export const DETECT_REQ  = 0x73;
 export const DETECT_RESP = 0x46;
